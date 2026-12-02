@@ -14,7 +14,7 @@ SKILL.md does not load this file. It records what is built, what is next, and th
 ## Decisions
 
 - Workers never merge. They stop at "ready to merge". The merge is the user's (2026-11-24).
-- No tabs or "tab open" markers. The `start-task` skill does that with browser tab groups.
+- No browser tabs or "tab open" markers.
 
 ## Phase 6: gaps found against a task/PR app mock
 
