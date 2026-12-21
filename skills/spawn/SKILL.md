@@ -1,13 +1,13 @@
 ---
 name: spawn
-description: Start a sub-session in Claude Desktop for a new task that builds on the current conversation, with the brief written from what this session already knows. When the task names a Linear ticket or a GitHub PR, and a session already works on it, it sends the task to that session instead. Use when the user types /spawn <task> or /spawn new <task>, or asks to "spawn a session for", "split this off into a session", or "start a sub-session to" do related work.
+description: Find or start the Claude Desktop session for each topic in the prompt, with the brief written from what this session already knows. When the task names a Linear ticket or a GitHub PR, and a session already works on it, it sends the task to that session instead. Use when the user types /spawn <task> or /spawn new <task>, or asks to "spawn a session for", "split this off into a session", or "start a session to" do related work.
 argument-hint: "[new] <task description>"
 disable-model-invocation: true
 ---
 
 # Spawn
 
-Start one sub-session for `$ARGUMENTS` with `mcp__ccd_session__start_session`, then hand control back to the user. The value is the brief: the new session has not seen this conversation, so give it what this session learned. The user already asked, so do not ask "New session or do it here?".
+For each topic in `$ARGUMENTS`, find the session that works on it or start one with `mcp__ccd_session__start_session`, then hand control back to the user. New sessions are top level, not children of this session: `/spawn` only finds or creates them, and the user drives them from there. The value is the brief: the new session has not seen this conversation, so give it what this session learned. The user already asked, so do not ask "New session or do it here?".
 
 A ticket or PR usually has a session already. A second session on the same work repeats the research and fights over the same branch, so `/spawn` sends the task to the existing one. `/spawn new` skips that, and is the only way to start a parallel session.
 
@@ -18,7 +18,7 @@ A ticket or PR usually has a session already. A second session on the same work 
 - `$ARGUMENTS` is the task, in the user's words. Keep their wording in the brief.
 - First word `new`: remove it from the task, skip step 2, and go to step 3.
 - Empty input (or only `new`): ask "What should the new session do?" in one line, and stop.
-- Several unrelated tasks in one line: handle each task on its own (at most 4), each with its own lookup and brief.
+- Several unrelated tasks in one line: handle each task on its own, each with its own lookup and brief. There is no limit on how many.
 
 ## 2. Look for an existing session
 
@@ -48,7 +48,7 @@ Do this only when the task names a ticket or a PR. Otherwise go to step 3.
    2. Send it the task with `SendMessage` (`to`: its `sessionId`). Use the user's words, then add what this session knows: the PR, its head branch, the file the link points to, and recent state, such as new commits from other sessions. If it moved to a later branch in the stack, say which branch to use. Add the Landing rules from section 5. A busy session queues the message, which is fine.
    3. Show it. If its `startedBy` is this session's id (`get_session` with `self`), use `mcp__ccd_window__open_session_in` with `target: "split"`. If another session started it, `open_session_in` refuses it: give its link, `[title](#<sessionId>)`.
    4. If `SendMessage` fails or the session refuses the message, start a new session with the brief from step 3.
-6. **Report and stop.** Write one line for the target: its link, whether it is running or idle, its branch and PR, and "To start a parallel session anyway: `/spawn new <task>`." Give each other live match (at most 2) only a link line. Do not ask anything. End the turn.
+6. **Report and stop.** Write one line for the target: its link, whether it is running or idle, its branch and PR, and "To start a parallel session anyway: `/spawn new <task>`." Give each other live match only a link line. Do not ask anything. End the turn.
 
 ## 3. Pick the place
 
@@ -87,7 +87,8 @@ Leave out: the history of this conversation, guesses that you did not check, and
 1. If `mcp__ccd_session__start_session` is deferred, load it with ToolSearch (`select:mcp__ccd_session__start_session`), alone in its message.
 2. In the same message as the call, write a bold title line and one sentence about what the session will do.
 3. Call it with `initiation: "user_asked"`, a `title` under 60 characters, a short `name` (`[a-z0-9-]`, 24 characters or fewer), and the fields from steps 3 to 5. Put the ticket ID or PR number in the `title`, so the next `/spawn` can find this session.
-4. After it starts, write one line with its link, `[title](#local_<id>)`, and say that it reports back when its turn ends. End your turn. Do not wait for it, poll it, or repeat the brief.
+4. After it starts, call `mcp__ccd_session_mgmt__detach_session` with its `sessionId`, so it moves to the top level and is not archived with this session. If the detach is refused, leave it nested and say so.
+5. Write one line with its link, `[title](#local_<id>)`. End your turn. Do not wait for it, poll it, or repeat the brief.
 
 ## When the start fails
 
