@@ -5,7 +5,8 @@
 #   git-work.sh clean <dir> [branch] [--discard <head-sha>]
 #
 # <dir> is a worktree or a repo's main checkout. Pass [branch] for a branch that
-# is not checked out anywhere. `check` changes nothing except fetching origin.
+# is not checked out anywhere, or that is only on origin.
+# `check` changes nothing except fetching origin.
 # `clean` checks again first, and refuses work that is only on this machine unless
 # --discard names the exact commit that `check` printed.
 set -uo pipefail
@@ -16,7 +17,7 @@ die() { echo "error: $*" >&2; exit 2; }
 contains() { git -C "$DIR" merge-base --is-ancestor "$1" "$2" 2>/dev/null; } # is $1 in $2?
 
 CMD="${1:-}"
-case "$CMD" in check|clean) shift ;; *) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 2 ;; esac
+case "$CMD" in check|clean) shift ;; *) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 2 ;; esac
 
 DIR="" BRANCH_ARG="" DISCARD=""
 while [ $# -gt 0 ]; do
@@ -37,7 +38,9 @@ CURRENT="$(git -C "$DIR" symbolic-ref -q --short HEAD || true)"
 if [ -n "$BRANCH_ARG" ] && [ "$BRANCH_ARG" != "$CURRENT" ]; then
   KIND=branch BRANCH="$BRANCH_ARG"
   grep -qxF "branch refs/heads/$BRANCH" <<<"$WORKTREES" && die "$BRANCH is checked out in a worktree; pass that directory"
-  HEAD="$(git -C "$DIR" rev-parse --verify -q "refs/heads/$BRANCH")" || die "no local branch $BRANCH"
+  if ! HEAD="$(git -C "$DIR" rev-parse --verify -q "refs/heads/$BRANCH")"; then
+    KIND=remote # the local branch is already gone; HEAD is set after the fetch
+  fi
 else
   BRANCH="$CURRENT"
   if [ "$DIR" = "$MAIN" ]; then KIND=main; else KIND=worktree; fi
@@ -49,6 +52,9 @@ NOTES=""
 note() { NOTES="${NOTES:+$NOTES; }$1"; }
 
 git -C "$DIR" fetch -q --prune origin 2>/dev/null || note "could not fetch origin, remote facts may be old"
+if [ "$KIND" = remote ]; then
+  HEAD="$(git -C "$DIR" rev-parse --verify -q "refs/remotes/origin/$BRANCH")" || die "no branch $BRANCH here or on origin"
+fi
 DEFAULT="$(git -C "$DIR" symbolic-ref -q --short refs/remotes/origin/HEAD | sed 's|^origin/||')"
 if [ -z "$DEFAULT" ]; then
   for b in main master; do
@@ -57,7 +63,7 @@ if [ -z "$DEFAULT" ]; then
 fi
 
 DIRTY=0 IGNORED="" LOCKED=no HELD_BY=""
-if [ "$KIND" != branch ]; then
+if [ "$KIND" = worktree ] || [ "$KIND" = main ]; then
   STATUS="$(git -C "$DIR" status --porcelain)" || die "git status failed"
   [ -z "$STATUS" ] || DIRTY="$(printf '%s\n' "$STATUS" | wc -l | tr -d ' ')"
 fi
@@ -152,12 +158,18 @@ fi
 [ "$KIND" != main ] || [ "$DIRTY" = 0 ] || refuse "main checkout has uncommitted files; restore those by hand"
 
 mkdir -p "$(dirname "$LOG")"
-if [ "$KIND" = worktree ]; then restore="git -C '$MAIN' worktree add '$DIR' $HEAD"; else restore="git -C '$MAIN' branch '$BRANCH' $HEAD"; fi
+case "$KIND" in
+  worktree) restore="git -C '$MAIN' worktree add '$DIR' $HEAD" ;;
+  remote) restore="git -C '$MAIN' push origin $HEAD:refs/heads/$BRANCH" ;;
+  *) restore="git -C '$MAIN' branch '$BRANCH' $HEAD" ;;
+esac
 printf '%s\t%s\t%s\tundo: %s\n' "$(date -u +%FT%TZ)" "$DIR" "${BRANCH:-(detached)}" "$restore" >>"$LOG"
 
 if [ "$KIND" = worktree ]; then
   err="$(git -C "$MAIN" worktree remove $FORCE "$DIR" 2>&1)" || refuse "$err"
   echo "REMOVED_WORKTREE=$DIR"
+  # feat/x lives in a folder feat/ that is now empty.
+  case "$DIR" in */"$BRANCH") (cd "${DIR%/"$BRANCH"}" && rmdir -p "$(dirname "$BRANCH")") 2>/dev/null ;; esac
 elif [ "$KIND" = main ] && [ -n "$BRANCH" ] && [ "$BRANCH" != "$DEFAULT" ]; then
   [ -n "$DEFAULT" ] || refuse "no default branch to switch to"
   err="$(git -C "$MAIN" switch -q "$DEFAULT" 2>&1)" || refuse "$err"
@@ -166,7 +178,8 @@ fi
 [ -n "$BRANCH" ] && [ "$BRANCH" != "$DEFAULT" ] || exit 0
 DIR="$MAIN"
 
-if err="$(git -C "$MAIN" branch -D "$BRANCH" 2>&1)"; then echo "DELETED_BRANCH=$BRANCH (was $HEAD)"; else echo "KEPT_BRANCH=$BRANCH: $err"; fi
+if [ "$KIND" = remote ]; then :
+elif err="$(git -C "$MAIN" branch -D "$BRANCH" 2>&1)"; then echo "DELETED_BRANCH=$BRANCH (was $HEAD)"; else echo "KEPT_BRANCH=$BRANCH: $err"; fi
 
 # The branch on GitHub goes only when all of it is merged and no open PR needs it.
 remote="$(git -C "$MAIN" rev-parse --verify -q "refs/remotes/origin/$BRANCH")" || exit 0

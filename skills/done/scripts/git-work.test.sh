@@ -101,6 +101,16 @@ NAME="branch only"; setup; pr MERGED; git -C "$R" worktree remove "$W"
 run check "$R" feat; has "KIND=branch"; has "LEFTOVER=none"
 run clean "$R" feat; has "DELETED_BRANCH=feat"; yes test -d "$R"
 
+NAME="only on GitHub, merged"; setup; push; pr MERGED; git -C "$R" worktree remove "$W"; git -C "$R" branch -qD feat
+run check "$R" feat; has "KIND=remote"; has "LEFTOVER=none"
+run clean "$R" feat; has "DELETED_REMOTE"; yes not remote; yes grep -q "push origin $SHA:refs/heads/feat" "$DONE_LOG"
+
+NAME="only on GitHub, open PR"; setup; push; pr OPEN; git -C "$R" worktree remove "$W"; git -C "$R" branch -qD feat
+run clean "$R" feat; has "KEPT_REMOTE"; yes remote
+
+NAME="branch with a slash"; setup; W2="$TMP/$N/wt/me/x"; mkdir -p "$TMP/$N/wt"; git -C "$R" worktree add -q "$W2" -b me/x origin/main 2>/dev/null
+run clean "$W2"; has "REMOVED_WORKTREE"; yes test ! -e "$TMP/$N/wt/me"; yes test -d "$TMP/$N/wt"
+
 NAME="main checkout on the branch"; setup; pr MERGED; git -C "$R" worktree remove "$W"; git -C "$R" switch -q feat
 run clean "$R"; has "SWITCHED"; has "DELETED_BRANCH=feat"; yes test "$(git -C "$R" branch --show-current)" = main
 
