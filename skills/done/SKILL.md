@@ -2,7 +2,7 @@
 name: done
 description: Finish the current session. Checks it for leftover tasks; with none left, it cleans up what the session made (worktrees, branches, temp files, background processes) and archives the session. With leftovers, it asks what to do first. Use only when the user types /done, or asks to "wrap up", "close out" or "clean up and archive" this session. Never run it on your own because a task looks finished.
 argument-hint: '[what to keep or skip]'
-allowed-tools: mcp__claude-code-remote__get_session, mcp__claude-code-remote__archive_session
+allowed-tools: mcp__claude-code-remote__get_session, mcp__claude-code-remote__list_sessions, mcp__claude-code-remote__archive_session
 ---
 
 # Done
@@ -43,9 +43,11 @@ bash "${CLAUDE_SKILL_DIR}/scripts/git-work.sh" check <repo-dir> <branch>   # no 
 - a failing test or check, or a "not tested yet" that nobody came back to
 - an open PR, even one that is ready: the user may want it merged, closed or left
 - a merged change that still needs a step, such as a deploy or a migration, or a deploy nobody checked
-- background work or a started session that is still running, and a schedule that still has a purpose
+- background work that is still running, a child session that is not finished (see below), and a schedule that still has a purpose
 
 Ideas you offered that the user did not take up are not leftovers. Neither is anything the user dropped or moved elsewhere. If you are not sure, it is a leftover.
+
+**Child sessions.** List the sessions this one started: `mcp__claude-code-remote__list_sessions` with `children: true`, or `mcp__ccd_session_mgmt__list_sessions` in Claude Desktop, where `startedBy` is this session. An archived child is finished. One that is running, or waits for the user, is a leftover: name it, link it, and say what it is doing. If you can't list them, use the ones this conversation shows and say that you could not check. Subagents are not sessions: they stop with this one, so wait for them or ask.
 
 **Steps only the user can do**, such as deleting an API key in a web UI or checking their phone, do not need a question. Put them in the report under "Left to do".
 
@@ -63,9 +65,12 @@ Ideas you offered that the user did not take up are not leftovers. Neither is an
 | Clean up and archive anyway | Steps 4 and 5. Anything that exists only on this machine stays. |
 | Clean up, keep the session | Step 4 only. |
 | Archive only | Step 5 only. |
+| Wait for the child sessions | Do nothing now. The user runs `/done` again when they finish. |
 | Leave everything | Stop. |
 
 Offer at most four. In the same call, add one question for each open PR or replaced piece of work that may not be wanted any more, such as a one-off script that has done its job: "Close #455?", "Discard the old edit in `remove-zx`?". Four questions at most; put the rest in the list.
+
+With an unfinished child, put "Wait for the child sessions" first if this session still has to use or check its result. Otherwise the child can go on alone, so put "Clean up and archive anyway" first.
 
 For a PR that only waits for review or merge, put "Clean up and archive anyway" first: its commits are on GitHub. For uncommitted or unpushed work, put "Finish them first" first, and say that finishing means a commit and a push.
 
@@ -76,6 +81,8 @@ If nobody answers, do nothing: no cleanup and no archive.
 ## 4. Clean up
 
 First save what a later session needs, if work goes on after this one: what is done, what is left, and what must not be done again. Use memory, if the host has it, and correct notes this session made out of date.
+
+**Never clean up for a child session.** Its worktree, branch, PR and files are its own, also when it is idle. Never stop or archive it unless the user names it. Keep files of this session that a child still uses.
 
 Then, in this order:
 
@@ -104,6 +111,8 @@ Archiving can end the session at once, so write the report **before** the archiv
 - **Left to do:** leftovers the user chose to leave, with links
 
 Leave out empty lines. Undo commands for removed worktrees and branches are in `~/.claude/done.log`.
+
+If unfinished child sessions stay, make sure they outlive this one. In Claude Desktop, archiving a parent also archives its children, so call `mcp__ccd_session_mgmt__detach_session` for each first. If a detach fails, do not archive: say why. Elsewhere, list the children again right before the archive call, and link them in the report.
 
 Then archive **this** session, as the last call, with the first row that fits. Load the tool with ToolSearch if it is deferred.
 
