@@ -22,14 +22,14 @@ bash "${CLAUDE_SKILL_DIR}/scripts/git-work.sh" check <worktree-dir>
 bash "${CLAUDE_SKILL_DIR}/scripts/git-work.sh" check <repo-dir> <branch>   # not checked out anywhere
 ```
 
-Trust its `LEFTOVER` line over your own git commands. `IGNORED` files are deleted with the worktree, so one made by hand, such as `.env`, is a leftover.
+Trust its `LEFTOVER` line over your own git commands. `IGNORED` files are deleted with the worktree, so one made by hand, such as `.env`, is a leftover. In a main checkout, count only uncommitted files this session made.
 
 These are leftovers too:
 
 - a request that is not finished, an open question, or a follow-up you promised
 - a failing or skipped test, or a deploy or migration that is not done or not checked
 - an open PR, even a ready one
-- a process or schedule that still has a purpose
+- a subagent that is still working, or a process or schedule that still has a purpose
 - a child session that is running or waits for the user. List them with `list_sessions` (`children: true`; in Claude Desktop, `startedBy` is this session). If you can't, say so.
 
 These are not: ideas the user did not take up, and things they dropped or already decided. Steps only the user can do, such as deleting an API key, go in the report without a question. If you are not sure, it is a leftover.
@@ -40,7 +40,7 @@ If old edits or a branch look replaced by later work, compare them with the defa
 
 List the leftovers, one line each with a link or path. Then ask once, with up to four options that fit:
 
-- **Finish them first:** no cleanup, no archive. Best for uncommitted or unpushed work.
+- **Finish them first:** no cleanup, no archive. Best for uncommitted or unpushed work, which means a commit and a push.
 - **Clean up and archive anyway:** best when PRs only wait for review, or a child can go on alone.
 - **Clean up, keep the session**
 - **Archive only**
