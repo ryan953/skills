@@ -72,7 +72,7 @@ eval "$FACTS"
     || die "PR has $MY_COMMITS commit(s) from you, and $AUTHOR in $REPO is not an allowlisted bot PR in getsentry; review and approve it by hand."
 case "$HEAD_SHA" in
     "$EXPECTED_HEAD"*) ;;
-    *) die "PR head moved from ${EXPECTED_HEAD} to ${HEAD_SHA:0:8} since the question was asked; run /approve-pr again." ;;
+    *) die "PR head moved from ${EXPECTED_HEAD} to ${HEAD_SHA:0:8} since the question was asked; run /pr-approve again." ;;
 esac
 
 if [ "$MY_APPROVAL" = yes ]; then

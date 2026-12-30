@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pr-facts.sh — everything approve-pr needs to ask its questions, in one
+# pr-facts.sh — everything pr-approve needs to ask its questions, in one
 # read-only pass. Never approves, labels, or merges; apply.sh does that, and calls
 # this first so it acts on fresh facts.
 #
