@@ -26,23 +26,18 @@ Collect the unique rule names from the findings. For each rule, read its doc fro
 
 | Rule name                    | Doc path                                                        |
 |------------------------------|-----------------------------------------------------------------|
-| Inline exports               | `../frontend-conventions/rules/inline-exports.md`               |
 | No unnecessary intermediates | `../frontend-conventions/rules/no-unnecessary-intermediates.md` |
 | Consistent destructuring     | `../frontend-conventions/rules/consistent-destructuring.md`     |
 | No unnecessary renames       | `../frontend-conventions/rules/no-unnecessary-renames.md`       |
 | No thin wrapper hooks        | `../frontend-conventions/rules/no-thin-wrapper-hooks.md`        |
 | Modern context patterns      | `../frontend-conventions/rules/modern-context-patterns.md`      |
 | Prefer nuqs URL state        | `../frontend-conventions/rules/prefer-nuqs-url-state.md`        |
-| Frontend API calls           | `../frontend-conventions/rules/api-calls.md`                    |
 | React Query patterns         | `../frontend-conventions/rules/react-query-patterns.md`         |
-| React Query patterns         | `../frontend-conventions/rules/react-query-patterns.md`         |
-| Prefer layout components     | `../frontend-conventions/rules/prefer-layout-components.md`     |
-| Prefer typography components | `../frontend-conventions/rules/prefer-typography-components.md` |
 | Prefer core assets           | `../frontend-conventions/rules/prefer-core-assets.md`           |
-| Icons and images             | `../frontend-conventions/rules/icons-and-images.md`             |
+| Code comments                | `../frontend-conventions/rules/code-comments.md`                |
 | Testing guidelines           | `../frontend-conventions/rules/testing-guidelines.md`           |
 
-Only read the docs for rules that appear in the findings.
+Only read the docs for rules that appear in the findings. For a finding that is not in the table, read the repo guide it comes from: an `AGENTS.md` file or a skill in `.agents/skills/`.
 
 ## Step 3: Apply fixes
 
