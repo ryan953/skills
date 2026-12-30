@@ -1,6 +1,6 @@
 ---
 name: box-task
-description: Give a coding task its own box (Sentry cloud dev VM) with a matching local worktree, open VS Code on the box over Remote-SSH, and start the devserver so Claude can open the site in the browser pane. Use when /spawn offloads coding work, or when the user asks to "put this on a box", "open this worktree on a box" or "open VS Code on the box".
+description: Give a coding task its own box (Sentry cloud dev VM) with a matching local worktree, open VS Code on the box over Remote-SSH, and start the devserver so Claude can open the site in the browser pane. Use when the user asks to "put this on a box", "open this worktree on a box" or "open VS Code on the box".
 argument-hint: "[up|sync|back|code|serve|status|rm] [name]"
 ---
 
