@@ -30,13 +30,15 @@ Scan the diff to decide which sub-agents to launch. Skip a category entirely if 
 
 | Category | Prerequisite | Rule docs |
 |---|---|---|
-| **Code style** | Always | `rules/inline-exports.md`, `rules/no-unnecessary-intermediates.md`, `rules/consistent-destructuring.md`, `rules/no-unnecessary-renames.md`, `rules/no-thin-wrapper-hooks.md` |
-| **API usage** | Diff contains `useQuery`, `useQueries`, `useMutation`, `useApiQuery`, `apiOptions`, `mutationOptions`, or `@tanstack/react-query` imports | `rules/api-calls.md`, `rules/react-query-patterns.md` |
-| **UI components** | Diff contains `styled` import or raw HTML layout/text elements (`<div>`, `<span>`, `<h1>`–`<h6>`, `<p>`, `<img>`) | `rules/prefer-layout-components.md`, `rules/prefer-typography-components.md`, `rules/prefer-core-assets.md`, `rules/icons-and-images.md` |
+| **Code style** | Always | `rules/no-unnecessary-intermediates.md`, `rules/consistent-destructuring.md`, `rules/no-unnecessary-renames.md`, `rules/no-thin-wrapper-hooks.md` |
+| **API usage** | Diff contains `useQuery`, `useQueries`, `useMutation`, `apiOptions`, `mutationOptions`, or `@tanstack/react-query` imports | `rules/react-query-patterns.md` |
+| **UI components** | Diff contains `styled` import or raw HTML layout/text elements (`<div>`, `<span>`, `<h1>`–`<h6>`, `<p>`, `<img>`) | `rules/prefer-core-assets.md` |
 | **React patterns** | Diff contains `createContext`, `.Provider`, `.Consumer`, or `.displayName` | `rules/modern-context-patterns.md` |
-| **URL state** | Diff contains `useQueryParamState`, `useLocationQuery`, `updateLocation`, `updateNullableLocation`, `decodeScalar`, `decodeList`, `decodeInteger`, `decodeSorts`, `useUrlParams`, or manual `location.query` reads | `rules/prefer-nuqs-url-state.md` |
+| **URL state** | Diff contains `decodeScalar`, `decodeList`, `decodeInteger`, `decodeSorts`, `URLSearchParams`, or manual `location.query` reads | `rules/prefer-nuqs-url-state.md` |
 | **Code comments** | Diff adds a comment line (`//`, `/*`, or `{/*`) | `rules/code-comments.md` |
 | **Testing** | Diff includes test files (`.spec.`, `.test.`) | `rules/testing-guidelines.md` |
+
+The rule docs leave out what `getsentry/sentry` already documents or lints. For each category, also find the repo's own guide: the `AGENTS.md` files that cover the changed paths, and the skills in `.agents/skills/` that they name for that kind of work. In `getsentry/sentry` these are `static/AGENTS.md`, `frontend-data-fetching` (API usage), `design-system` (UI components) and `react-testing` (Testing).
 
 ## Step 3: Launch sub-agents in parallel
 
@@ -45,7 +47,7 @@ For each applicable category, launch a sub-agent using the Task tool with `subag
 Each sub-agent prompt must contain:
 
 1. The **full diff** (verbatim from Step 1)
-2. The **rule doc paths** to read for that category (from the table above)
+2. The **rule doc paths** to read for that category (from the table above), and the paths of the repo's guides for it
 3. These shared instructions:
 
 ```

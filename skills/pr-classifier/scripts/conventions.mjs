@@ -34,7 +34,6 @@ const CATEGORIES = [
     name: 'code style',
     test: () => true,
     docs: [
-      'inline-exports.md',
       'no-unnecessary-intermediates.md',
       'consistent-destructuring.md',
       'no-unnecessary-renames.md',
@@ -43,18 +42,13 @@ const CATEGORIES = [
   },
   {
     name: 'api usage',
-    test: (d) => /useQuery|useQueries|useMutation|useApiQuery|apiOptions|mutationOptions|@tanstack\/react-query/.test(d),
-    docs: ['api-calls.md', 'react-query-patterns.md'],
+    test: (d) => /useQuery|useQueries|useMutation|apiOptions|mutationOptions|@tanstack\/react-query/.test(d),
+    docs: ['react-query-patterns.md'],
   },
   {
     name: 'ui components',
     test: (d) => /\bstyled\b|<div|<span|<h[1-6]|<p[\s>]|<img/.test(d),
-    docs: [
-      'prefer-layout-components.md',
-      'prefer-typography-components.md',
-      'prefer-core-assets.md',
-      'icons-and-images.md',
-    ],
+    docs: ['prefer-core-assets.md'],
   },
   {
     name: 'react patterns',
@@ -63,7 +57,7 @@ const CATEGORIES = [
   },
   {
     name: 'url state',
-    test: (d) => /useQueryParamState|useLocationQuery|updateLocation|updateNullableLocation|decodeScalar|decodeList|decodeInteger|decodeSorts|useUrlParams|location\.query/.test(d),
+    test: (d) => /decodeScalar|decodeList|decodeInteger|decodeSorts|URLSearchParams|location\.query/.test(d),
     docs: ['prefer-nuqs-url-state.md'],
   },
   {
