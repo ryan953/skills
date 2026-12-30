@@ -1,6 +1,6 @@
 # React Query Patterns
 
-Prefer `select` over dependent `useMemo` for transforming query data, and export options factories instead of pre-wrapped hooks.
+Prefer `select` over dependent `useMemo` for transforming query data, and export mutation options factories instead of pre-wrapped hooks.
 
 ## Use `select` instead of `useMemo`
 
@@ -36,33 +36,9 @@ const {data: memberMap} = useQuery({
 - The transform has dependencies beyond the query data (e.g. a search filter from state)
 - The `useMemo` is used for an expensive computation that needs explicit dependency tracking across renders unrelated to the query
 
-## Export options factories, not pre-wrapped hooks
+## Export mutation options factories, not pre-wrapped hooks
 
-Reusable API calls should export an options factory — a function returning a query/mutation options object — not a hook that calls `useQuery`/`useMutation` internally. This lets consumers compose freely: `useQuery`, `useQueries`, `useSuspenseQuery`, `prefetchQuery`, etc.
-
-```typescript
-// bad — exporting a pre-wrapped hook locks consumers into useQuery
-export function useOrgMembers(orgSlug: string) {
-  return useQuery(apiOptions.as<OrgMember[]>()('/api/members/', {
-    path: {orgSlug},
-    staleTime: 30_000,
-  }));
-}
-
-// good — export the options, let call sites choose the hook
-export function orgMembersOptions(orgSlug: string) {
-  return apiOptions.as<OrgMember[]>()('/api/members/', {
-    path: {orgSlug},
-    staleTime: 30_000,
-  });
-}
-
-// call site picks the hook
-const {data} = useQuery(orgMembersOptions(orgSlug));
-const {data} = useSuspenseQuery(orgMembersOptions(orgSlug));
-```
-
-The same applies to mutations — export the options factory using `mutationOptions`, not `useMutation(mutationOptions(...))`.
+Export a factory that returns `mutationOptions(...)`, not a hook that calls `useMutation` internally.
 
 ```typescript
 // bad
@@ -101,7 +77,7 @@ const opts = queryOptions({
 
 ### Exceptions — do NOT flag these
 
-- A hook that wraps the query **and** adds meaningful logic (side effects, error handling, dependent queries, state management) beyond just calling `useQuery`/`useMutation`
+- A hook that wraps the mutation **and** adds meaningful logic (side effects, error handling, dependent queries, state management) beyond just calling `useMutation`
 - Internal one-off hooks in the same file as their only consumer
 
 ## Don't accept callback props in options factories
