@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lib.sh — shared helpers and the pure decision functions for approve-pr.
+# lib.sh — shared helpers and the pure decision functions for pr-approve.
 # Sourced, never run. The decision functions take facts as arguments and print a
 # decision, with no network calls, so lib.test.sh can cover every branch.
 

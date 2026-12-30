@@ -2,7 +2,7 @@
 # Tests for the pure decision functions in lib.sh. No network, so every branch of
 # the approve and merge routing is cheap to assert.
 #
-# Run:  skills/approve-pr/scripts/lib.test.sh
+# Run:  skills/pr-approve/scripts/lib.test.sh
 # Exit: 0 all pass, 1 any failure.
 
 set -uo pipefail

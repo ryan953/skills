@@ -1,5 +1,5 @@
 ---
-name: approve-pr
+name: pr-approve
 description: 'Approve a GitHub PR with my comment; for bot PRs, also add the getsentry tests label and offer merge or automerge. Use for "approve this PR", "approve #N", "LGTM this PR", or "approve and merge".'
 argument-hint: '[pr number | owner/name#N | URL]'
 allowed-tools: Bash, AskUserQuestion
@@ -69,7 +69,7 @@ adds the getsentry label in sentry, then merges. If it fails before printing
 both merge at once if GitHub allows it and otherwise turn on automerge, so a
 pending check does not fail the merge. If `RESULT=failed`, show `ERROR` and stop:
 do not ask again or offer the other merge option. Only a moved head needs a new
-answer, through a new `/approve-pr` run.
+answer, through a new `/pr-approve` run.
 
 ## Output
 
