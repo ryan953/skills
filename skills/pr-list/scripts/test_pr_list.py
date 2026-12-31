@@ -162,7 +162,7 @@ class Render(unittest.TestCase):
 
 class Page(unittest.TestCase):
     def data(self, results):
-        html = pr_list.html_page(pr_list.ordered(results), "2026-01-02T03:04:05+00:00")
+        html = pr_list.html_page(pr_list.ordered(results), "2026-01-02T03:04:05+00:00", ["is:pr"] * len(results))
         self.assertNotIn("__DATA__", html)
         return html, json.loads(html.split('<script type="application/json" id="data">')[1].split("</script>")[0])
 
@@ -179,6 +179,14 @@ class Page(unittest.TestCase):
         html, data = self.data([("A", 1, [pr(1, title=title)], [])])
         self.assertNotIn("alert(1)</script>", html)
         self.assertEqual(data["lists"][0]["rows"][0]["title"], title)
+
+    def test_searches_without_or(self):
+        for query, parts in {
+            pr_list.BUILT_IN["me"][1]: [f"user-review-requested:@me {pr_list.OPEN}", f"assignee:@me {pr_list.OPEN}"],
+            pr_list.BUILT_IN["teams"][1]: [pr_list.BUILT_IN["teams"][1]],
+            "(a:1 OR b:2) (c:3 OR d:4)": [], "a:1 OR b:2": [], "(a:1 OR b:2) c:3 OR d:4": [],
+        }.items():
+            self.assertEqual(pr_list.simple_searches(query), parts, query)
 
     def test_notes_are_plain_text(self):
         _, data = self.data([("A", 0, [], ["PRs are hidden. [Give gh access](https://github.com/x?token=1)"])])
