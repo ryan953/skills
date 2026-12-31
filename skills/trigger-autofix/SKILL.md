@@ -32,7 +32,7 @@ reports status/PR links in one pass.
   https://sentry.io/settings/account/api/auth-tokens/. Provide it via the
   `SENTRY_AUTH_TOKEN` env var or `--token`. Never paste a real token into the repo,
   a commit, or the chat transcript.
-- **Python**: Run under the repo venv: `.venv/bin/python`. The script is stdlib-only.
+- **Python**: Any `python3`. The script is stdlib-only, so it needs no venv.
 
 ## Inputs
 
@@ -56,7 +56,7 @@ Always start read-only so the user sees the scope before anything triggers. Omit
 `--run-to`:
 
 ```bash
-.venv/bin/python .agents/skills/trigger-autofix/scripts/autofix_sweep.py \
+python3 "${CLAUDE_SKILL_DIR}/scripts/autofix_sweep.py" \
   --org sentry --project 4511567035432960 \
   --query 'is:unresolved [static-component-definitions]' --stats-period 30d
 ```
@@ -71,7 +71,7 @@ so the server runs root_cause → solution → code_changes → open_pr automati
 Use `--only-unstarted` to skip issues that already have a run:
 
 ```bash
-.venv/bin/python .agents/skills/trigger-autofix/scripts/autofix_sweep.py \
+python3 "${CLAUDE_SKILL_DIR}/scripts/autofix_sweep.py" \
   --org sentry --project 4511567035432960 \
   --query 'is:unresolved [static-component-definitions]' --stats-period 30d \
   --run-to open_pr --only-unstarted

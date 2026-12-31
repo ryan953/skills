@@ -31,10 +31,11 @@ command -v revdiff || echo "install: brew install umputun/apps/revdiff"
 
 ## Step 1: launch
 
-Resolve this skill's script directory (installed user-scope, or from a repo checkout):
+Resolve this skill's script directory (wherever this skill is installed, or from a repo checkout):
 
 ```bash
-DIFF="$HOME/.claude/skills/diff/scripts/diff.sh"
+DIFF="${CLAUDE_SKILL_DIR}/scripts/diff.sh"
+[ -f "$DIFF" ] || DIFF="$HOME/.claude/skills/diff/scripts/diff.sh"
 [ -f "$DIFF" ] || DIFF="$HOME/.agents/skills/diff/scripts/diff.sh"
 [ -f "$DIFF" ] || DIFF="$(git -C ~/code/skills rev-parse --show-toplevel 2>/dev/null)/skills/diff/scripts/diff.sh"
 ```
