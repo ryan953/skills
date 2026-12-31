@@ -185,6 +185,47 @@ class Page(unittest.TestCase):
         self.assertEqual(data["lists"][0]["notes"], ["PRs are hidden."])
 
 
+class Risk(unittest.TestCase):
+    def rated(self, *paths, change="MODIFIED", total=None, runs=(), **over):
+        commit = {"statusCheckRollup": {"state": "SUCCESS"}, "checkSuites": {"nodes": [{"checkRuns": {"nodes": list(runs)}}]}}
+        one = pr(1, baseRefOid="base", changedFiles=len(paths) if total is None else total,
+                 files={"nodes": [{"path": p, "changeType": change} for p in paths]},
+                 commits={"nodes": [{"commit": commit}]}, **over)
+        pr_list.add_risk([one])
+        return pr_list.risk_of(one)
+
+    def test_low_and_normal(self):
+        self.assertEqual(self.rated("a.md", "tests/a.py"), "low risk: docs, tests")
+        self.assertEqual(self.rated("a.py"), "")
+        self.assertEqual(self.rated("a.md", total=200), "")
+        self.assertEqual(self.rated("tests/a.py", change="DELETED"), "")
+        self.assertEqual(self.rated("tests/a.py", change="RENAMED"), "")
+
+    def test_high_names_the_rule(self):
+        run = {"databaseId": 1, "status": "COMPLETED", "conclusion": "FAILURE", "title": "High impact",
+               "summary": "<summary>x (rule ID <code>billing</code>)</summary><!-- heimdall-impact:high -->"}
+        self.assertEqual(self.rated("tests/a.py", runs=[run]), "high risk: Heimdall: High impact (billing)")
+
+    def test_a_types_only_pr_is_low(self):
+        with mock.patch.object(pr_list.risk, "check_types", return_value=(True, None)):
+            self.assertEqual(self.rated("a.tsx"), "low risk: types or comments only")
+
+    def test_files_that_cannot_be_read_show_nothing(self):
+        one = pr(1)
+        with mock.patch.object(pr_list.risk, "read", side_effect=pr_list.risk.Problem("no")):
+            pr_list.add_risk([one])
+            self.assertEqual(pr_list.risk_of(one), "")
+            pr_list.add_risk([{**one, "rest": {"head": {}}}])
+
+    def test_order_and_line(self):
+        low = pr(2, additions=90, risk=("low", "docs only"))
+        high = pr(3, risk=("high", "Heimdall: High impact"))
+        out = render([("A", 3, [high, pr(1), low], [])])
+        self.assertLess(out.index("o/r#2"), out.index("o/r#1"))
+        self.assertLess(out.index("o/r#1"), out.index("o/r#3"))
+        self.assertIn("CI green · **low risk: docs only**", out)
+
+
 class Searches(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

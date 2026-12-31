@@ -16,8 +16,15 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+# The skills install side by side. resolve() follows the link to where they do.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pr-review" / "scripts"))
+import risk
+
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "pr-skills" / "searches.json"
 PAGE = 50
+HEIMDALL = 6048640  # The GitHub app ID of sentry-heimdall.
+MOST_TYPES = 10  # Files to compile for one PR. More would make the list slow.
+RANK = {"low": 0, "normal": 1, "high": 2}
 OPEN = "is:pr is:open archived:false"
 BUILT_IN = {
     "me": ("For me", f"(user-review-requested:@me OR assignee:@me) {OPEN}"),
@@ -28,14 +35,20 @@ QUERY = """query($q: String!) {
   search(query: $q, type: ISSUE_ADVANCED, first: %d) {
     issueCount
     nodes { ... on PullRequest {
-      number title url isDraft additions deletions reviewDecision headRefOid
+      number title url isDraft additions deletions reviewDecision headRefOid baseRefOid
+      changedFiles files(first: 100) { nodes { path changeType } }
       repository { nameWithOwner }
       author { __typename login }
       viewerLatestReview { state commit { oid } }
-      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      commits(last: 1) { nodes { commit {
+        statusCheckRollup { state }
+        checkSuites(last: 1, filterBy: { appId: %d }) { nodes { checkRuns(last: 5) { nodes {
+          databaseId status conclusion title summary
+        } } } }
+      } } }
     } }
   }
-}""" % PAGE
+}""" % (PAGE, HEIMDALL)
 CI = {"SUCCESS": "CI green", "FAILURE": "CI fails", "ERROR": "CI fails", "PENDING": "CI runs", "EXPECTED": "CI runs"}
 GROUPS = [("todo", None), ("draft", "Drafts"), ("approved", "Already approved"), ("reviewed", "Reviewed by you")]
 VIEW_LINK = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/issues/views/[\w=-]+/?")
@@ -139,6 +152,49 @@ def ci_of(pr):
     return CI.get(rollup["state"], "no CI") if rollup else "no CI"
 
 
+def risk_facts(pr):
+    """A GraphQL PR in the REST shape that risk.py reads: (the PR, its files, its Heimdall checks)."""
+    status = {"ADDED": "added", "DELETED": "removed", "RENAMED": "renamed"}
+    files = [{"filename": f["path"], "status": status.get(f["changeType"], "modified"),
+              # GraphQL does not give the old path, so a move cannot count as low risk.
+              **({"previous_filename": "unknown"} if f["changeType"] == "RENAMED" else {})}
+             for f in (pr["files"] or {}).get("nodes") or []]
+    commits = pr["commits"]["nodes"]
+    suites = (commits[0]["commit"].get("checkSuites") or {}).get("nodes") or [] if commits else []
+    checks = [{"id": run["databaseId"], "app": {"slug": "sentry-heimdall"}, "status": run["status"].lower(),
+               "conclusion": (run["conclusion"] or "").lower(), "output": {"title": run["title"], "summary": run["summary"]}}
+              for suite in suites for run in suite["checkRuns"]["nodes"]]
+    return {"head": {"sha": pr["headRefOid"]}, "base": {"sha": pr["baseRefOid"]}, "changed_files": pr["changedFiles"]}, files, checks
+
+
+def add_risk(prs):
+    """Sets pr["risk"] to (level, why), or None when the PR's files could not be read."""
+    def rate(pr):
+        repo = pr["repository"]["nameWithOwner"]
+        if "changedFiles" in pr:
+            facts = risk_facts(pr)
+        elif pr.get("rest"):
+            try:
+                facts = risk.read(repo, pr["number"], pr["rest"])
+            except risk.Problem:
+                return None
+        else:
+            return None
+        pull, files, checks = facts
+        level, label, said = risk.rate(repo, files, pull["changed_files"], checks, *risk.check_types(repo, pull, files, MOST_TYPES))
+        return level, said if level == "high" else label
+
+    with ThreadPoolExecutor(4) as pool:
+        for pr, rated in zip(prs, pool.map(rate, prs)):
+            pr["risk"] = rated
+
+
+def risk_of(pr):
+    """What the list shows. "normal" is most PRs, so it shows nothing."""
+    level, why = pr.get("risk") or ("normal", None)
+    return "" if level == "normal" else f"{level} risk: {why}"
+
+
 def line(number, pr):
     # Titles are other people's text: keep them from becoming links or markup.
     title = re.sub(r"([\\`*_\[\]<>|@])", r"\\\1", " ".join(pr["title"].split()))
@@ -146,7 +202,7 @@ def line(number, pr):
     who = author["login"] + (" (bot)" if author["__typename"] == "Bot" else "")
     ref = f"{pr['repository']['nameWithOwner']}#{pr['number']}"
     size = "" if size_of(pr) is None else f"+{pr['additions']} -{pr['deletions']} · "
-    return f"{number}. [{ref}]({pr['url']}) {title} · {size}{who} · {ci_of(pr)}"
+    return f"{number}. [{ref}]({pr['url']}) {title} · {size}{who} · {ci_of(pr)}" + (f" · **{risk_of(pr)}**" if risk_of(pr) else "")
 
 
 def ordered(results):
@@ -159,8 +215,8 @@ def ordered(results):
         new = [p for p in prs if p["url"] not in seen]
         seen.update(p["url"] for p in new)
         repeated = f", {len(prs) - len(new)} already above" if len(new) < len(prs) else ""
-        # Quick ones first: green CI, then the smallest change.
-        new.sort(key=lambda p: (ci_of(p) != "CI green", size_of(p) is None, size_of(p) or 0))
+        # Quick ones first: green CI, then the lowest risk, then the smallest change.
+        new.sort(key=lambda p: (ci_of(p) != "CI green", RANK.get((p.get("risk") or ("normal",))[0], 2), size_of(p) is None, size_of(p) or 0))
         rows = []
         for key, _ in GROUPS:
             for pr in (p for p in new if group_of(p) == key):
@@ -194,6 +250,7 @@ def html_page(lists, when):
             "n": number, "group": group, "url": pr["url"], "title": pr["title"], "add": pr["additions"], "del": pr["deletions"],
             "ref": f"{pr['repository']['nameWithOwner']}#{pr['number']}", "head": pr["headRefOid"],
             "who": author["login"], "bot": author["__typename"] == "Bot", "ci": ci_of(pr),
+            "risk": risk_of(pr),
         }
 
     data = {
@@ -264,6 +321,7 @@ def fetch_rest(api, query):
             "reviewDecision": "APPROVED" if url in approved else None,
             "repository": {"nameWithOwner": repo},
             "author": author and {"__typename": author["type"], "login": author["login"].removesuffix("[bot]")},
+            "rest": pull or None,
             "viewerLatestReview": mine and {"state": mine[-1]["state"], "commit": {"oid": mine[-1]["commit_id"]}},
             "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": state}}}]},
         })
@@ -278,8 +336,7 @@ def fetch_rest(api, query):
 
 
 def fetch(query):
-    # The desktop app can start without the login shell's PATH, which is where Homebrew puts gh.
-    gh = shutil.which("gh", path=os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/local/bin")
+    gh = shutil.which("gh")
     if not gh:
         raise Problem("gh is not installed")
 
@@ -304,6 +361,8 @@ def fetch(query):
 def main(argv):
     command, args = (argv[0], argv[1:]) if argv else ("list", [])
     saved = load()
+    # The desktop app can start without the login shell's PATH, which is where Homebrew puts gh and npx.
+    os.environ["PATH"] = os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/local/bin"
     if command == "list":
         target = None
         if args and args[0] == "--page":
@@ -311,7 +370,13 @@ def main(argv):
                 raise Problem("--page needs a file to write")
             target, args = args[1], args[2:]
         searches = [resolve(a, saved) for a in args or ["me", "teams"]]
-        lists = ordered([(title, *fetch(query)) for title, query in searches])
+        results = [(title, *fetch(query)) for title, query in searches]
+        found = {}
+        for _, _, prs, _ in results:
+            for i, pr in enumerate(prs):
+                prs[i] = found.setdefault(pr["url"], pr)
+        add_risk(list(found.values()))
+        lists = ordered(results)
         if target:
             Path(target).write_text(html_page(lists, datetime.now(timezone.utc).isoformat(timespec="seconds")))
         print(render(lists))

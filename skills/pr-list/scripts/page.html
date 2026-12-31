@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PR list</title>
-<meta name="claude:search" content="A numbered list of open GitHub pull requests with links to GitHub. A person filters it by CI state and author, ticks the ones that are done, and selects some to copy a request for Claude. Also a PR queue, review queue or pull request dashboard.">
+<meta name="claude:search" content="A numbered list of open GitHub pull requests with links to GitHub. A person filters it by CI state, risk and author, ticks the ones that are done, and selects some to copy a request for Claude. Also a PR queue, review queue or pull request dashboard.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--soft:light-dark(#595959,#a8a8a8);--line:light-dark(#dcdcdc,#303030);--field:light-dark(#b8f5d0,#123524);--bad:light-dark(#b3261e,#ff9a90)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -59,7 +59,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify([...done].fi
 
 const FILTERS = [
   ['All', () => true], ['CI green', r => r.ci === 'CI green'], ['CI fails', r => r.ci === 'CI fails'],
-  ['From people', r => !r.bot], ['From bots', r => r.bot], ['Not done', r => !done.has(id(r))],
+  ['Low risk', r => r.risk.startsWith('low')], ['From people', r => !r.bot], ['From bots', r => r.bot], ['Not done', r => !done.has(id(r))],
 ]
 let filter = 0
 const picked = new Set()
@@ -70,6 +70,7 @@ function item(r) {
   const size = r.add == null ? '' : ` · +${r.add} -${r.del}`
   const info = make('p', { className: 'soft' }, `${r.ref}${size} · ${r.who}${r.bot ? ' (bot)' : ''} · `,
     make('span', { className: r.ci === 'CI fails' ? 'bad' : '' }, r.ci))
+  if (r.risk) info.append(' · ', make('strong', { className: r.risk.startsWith('high') ? 'bad' : '' }, r.risk))
   const isDone = done.has(id(r))
   const mark = make('button', { type: 'button', textContent: 'Done', ariaPressed: String(isDone), ariaLabel: r.ref + ' is done' })
   mark.onclick = () => { done[isDone ? 'delete' : 'add'](id(r)); save(); draw(); document.querySelector(`[data-url="${CSS.escape(r.url)}"] button`)?.focus() }

@@ -14,6 +14,7 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Lock
 from urllib.parse import quote
 
 TARGET = re.compile(r"^(?:https://github\.com/)?([\w.-]+/[\w.-]+)(?:/pull/|#)(\d+)(?:[/?#].*)?$")
@@ -37,6 +38,8 @@ KINDS = [
 LOW = {"docs", "tests", "type declarations", TYPES}
 ESBUILD = "esbuild@0.28.2"
 MOST = 100  # Each file to compile costs two requests.
+INSTALL = Lock()
+installed = []
 
 
 class Problem(Exception):
@@ -56,6 +59,14 @@ def to_compile(files):
     return scripts
 
 
+def install(folder):
+    # Two first runs at the same time would install into one npx cache folder.
+    with INSTALL:
+        if not installed:
+            subprocess.run(["npx", "--yes", ESBUILD, "--version"], cwd=folder, capture_output=True, timeout=120)
+            installed.append(ESBUILD)
+
+
 def same_output(pairs):
     """[(path, before, after)] -> True if every file compiles to the same JavaScript.
 
@@ -69,6 +80,7 @@ def same_output(pairs):
             (Path(folder) / side).mkdir()
             for name, pair in zip(names, pairs):
                 (Path(folder) / side / name).write_bytes(pair[at])
+        install(folder)
         run = subprocess.run(
             ["npx", "--yes", ESBUILD, *(f"{side}/{n}" for side in ("before", "after") for n in names),
              "--outdir=out", "--outbase=.", "--jsx=preserve", "--minify-whitespace",
@@ -117,7 +129,8 @@ def heimdall(checks):
     return impact[1], label
 
 
-def assess(repo, files, total, checks, types_only=False, note=None):
+def rate(repo, files, total, checks, types_only=False, note=None):
+    """-> (level, what changed, what Heimdall said or None)"""
     level, label = file_risk(files, total, types_only, note)
     impact, said = heimdall(checks)
     # Heimdall's "low" means that none of its rules apply. New logic stays "normal".
@@ -125,7 +138,12 @@ def assess(repo, files, total, checks, types_only=False, note=None):
         level = impact
     if not said and repo.startswith("getsentry/"):
         said = "no Heimdall result"
-    return " · ".join(filter(None, [f"Risk: {level}", label, said]))
+    return level, label, said
+
+
+def assess(*args):
+    level, *reasons = rate(*args)
+    return " · ".join(filter(None, [f"Risk: {level}", *reasons]))
 
 
 def fetch(path, *args):
@@ -140,18 +158,16 @@ def api(path):
     return json.loads(fetch(path))
 
 
-def check_types(repo, pr, files):
+def check_types(repo, pr, files, most=MOST):
     """-> (types_only, note). The note says why TypeScript files could not be checked."""
     scripts = to_compile(files)
     if not scripts:
         return False, None
-    if len(scripts) > MOST:
+    if len(scripts) > most:
         return False, "too many files to check for type-only changes"
     if not shutil.which("npx"):
         return False, "not checked for type-only changes: no npx"
     head = pr["head"]["sha"]
-    # The base branch moves on after a PR starts, so compare with the point where it started.
-    base = api(f"repos/{repo}/compare/{pr['base']['sha']}...{head}?per_page=1")["merge_base_commit"]["sha"]
 
     def text(file, ref, missing):
         if file["status"] == missing:
@@ -159,19 +175,18 @@ def check_types(repo, pr, files):
         return fetch(f"repos/{repo}/contents/{quote(file['filename'])}?ref={ref}", "-H", "Accept: application/vnd.github.raw")
 
     try:
-        with ThreadPoolExecutor(8) as pool:
+        # The base branch moves on after a PR starts, so compare with the point where it started.
+        base = api(f"repos/{repo}/compare/{pr['base']['sha']}...{head}?per_page=1")["merge_base_commit"]["sha"]
+        with ThreadPoolExecutor(4) as pool:
             pairs = list(pool.map(lambda f: (f["filename"], text(f, base, "added"), text(f, head, "removed")), scripts))
         return same_output(pairs), None
     except (Problem, subprocess.TimeoutExpired) as problem:
         return False, f"not checked for type-only changes: {str(problem).splitlines()[0][:120]}"
 
 
-def main(argv):
-    match = TARGET.match(argv[0]) if len(argv) == 1 else None
-    if not match:
-        raise Problem("usage: risk.py <PR link | owner/name#N>")
-    repo, number = match.groups()
-    pr = api(f"repos/{repo}/pulls/{number}")
+def read(repo, number, pr=None):
+    """-> (the PR, its files, its Heimdall checks)"""
+    pr = pr or api(f"repos/{repo}/pulls/{number}")
     files, page = [], 1
     while batch := api(f"repos/{repo}/pulls/{number}/files?per_page=100&page={page}"):
         files += batch
@@ -179,6 +194,15 @@ def main(argv):
         if len(batch) < 100:
             break
     checks = api(f"repos/{repo}/commits/{pr['head']['sha']}/check-runs?check_name=Heimdall%20PR%20risk")["check_runs"]
+    return pr, files, checks
+
+
+def main(argv):
+    match = TARGET.match(argv[0]) if len(argv) == 1 else None
+    if not match:
+        raise Problem("usage: risk.py <PR link | owner/name#N>")
+    repo, number = match.groups()
+    pr, files, checks = read(repo, number)
     print(assess(repo, files, pr["changed_files"], checks, *check_types(repo, pr, files)))
 
 
