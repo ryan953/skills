@@ -62,6 +62,12 @@ details[open]>summary::before{transform:rotate(45deg)}
 summary button{margin-inline-start:auto;min-height:28px;padding:0 10px;font-size:12.5px}
 .result{margin-top:6px!important;padding-inline-start:9px;border-inline-start:2px solid var(--good);font-size:12.5px}
 .result.plain{border-color:var(--line)}.result:has(.bad){border-color:var(--bad)}
+#guide{margin-top:18px}#guide summary{padding-block:8px;font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:12.5px;border-top:1px solid var(--line)}
+tbody+tbody{border-top:1px solid var(--line)}th,td{padding:4px 14px 4px 0;text-align:start;vertical-align:baseline}
+th{width:84px;padding-inline-start:18px;font-weight:500;white-space:nowrap}
+code{font:500 12.5px var(--mono);white-space:nowrap}.args{font:12px var(--mono);color:var(--soft)}.args b{font-weight:500;color:var(--good)}
+.why{color:var(--soft)}#guide p{padding:8px 18px;border-top:1px solid var(--line)}
 #bar{position:sticky;bottom:12px;width:min(1000px,100% - 24px);margin:20px auto 0;padding:10px 10px 10px 16px;border-radius:12px;background:var(--ink);color:var(--bg);display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;box-shadow:0 8px 24px rgb(0 0 0/.2)}
 #bar button{background:none;color:inherit;border-color:color-mix(in srgb,var(--bg) 35%,transparent)}#bar button:hover{border-color:var(--bg)}#bar span{margin-inline-end:auto}
 footer{padding-block:20px 36px}
@@ -73,6 +79,7 @@ li>button{grid-column:4;grid-row:1;width:30px;min-height:30px;padding:0;margin-i
 li>button::before{content:"";display:block;width:5px;height:10px;margin:-3px auto 0;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg);opacity:.4}
 li>button[aria-pressed=true]::before{opacity:1}
 #bar span{flex-basis:100%}
+tr{display:grid;grid-template-columns:76px 1fr}th{grid-row:1/3;width:auto;padding-inline-start:14px}td{grid-column:2;padding-block:4px 0}.why{padding-block:0 4px}#guide p{padding-inline:14px}
 }
 </style>
 </head>
@@ -85,6 +92,30 @@ li>button[aria-pressed=true]::before{opacity:1}
 <p id="fresh" role="status"></p>
 <p id="note" role="status"></p>
 <div class="filters" id="filters" role="group" aria-label="Filter the list"></div>
+<details class="panel" id="guide">
+<summary>Skills, in order</summary>
+<table>
+<tbody>
+<tr><th scope="rowgroup" rowspan="1">1. Start</th><td><code>/pr-list</code> <span class="args">[<b>me</b> | <b>teams</b> | mine | saved name | search]</span></td><td class="why">Get the list</td></tr>
+</tbody>
+<tbody>
+<tr><th scope="rowgroup" rowspan="3">2. Look</th><td><code>/pr-review</code> <span class="args">PR… [<b>quick</b> | deep | junior]</span></td><td class="why">Find bugs, rate the risk</td></tr>
+<tr><td><code>/pr-open</code> <span class="args">PR [<b>github</b> | revdiff]</span></td><td class="why">Read it yourself</td></tr>
+<tr><td><code>/pr-screenshots</code> <span class="args">PR [<b>junior</b> | local]</span></td><td class="why">See what changes on screen</td></tr>
+</tbody>
+<tbody>
+<tr><th scope="rowgroup" rowspan="1">3. Fix</th><td><code>/pr-ci</code> <span class="args">PR</span></td><td class="why">Get CI to green</td></tr>
+</tbody>
+<tbody>
+<tr><th scope="rowgroup" rowspan="2">4. Decide</th><td><code>/pr-ready</code> <span class="args">PR [reviewers]</span></td><td class="why">Your draft: ask for review</td></tr>
+<tr><td><code>/pr-approve</code> <span class="args">link</span></td><td class="why">Approve another person’s PR</td></tr>
+</tbody>
+<tbody>
+<tr><th scope="rowgroup" rowspan="1">5. Finish</th><td><code>/pr-merge</code> <span class="args">PR</span></td><td class="why">Merge, or merge when ready</td></tr>
+</tbody>
+</table>
+<p class="soft">PR is a link, owner/name#N or a number from the list. /pr-approve needs the link or owner/name#N. The green options are the default. Skip the steps that you do not need.</p>
+</details>
 </header>
 <main id="lists"></main>
 <div id="bar" hidden><span id="picked" role="status"></span></div>
@@ -263,6 +294,13 @@ for (const ask of ['Quick check', 'Deep review', 'Open', 'Approve', 'Merge']) {
   $('bar').append(button('ask ' + ask, ask, () => copy(`${ask}:\n` + rows.filter(r => picked.has(r.url)).map(r => r.url).join('\n'), ask, $('picked'))))
 }
 $('ask').onclick = () => copy('Refresh my PR page', 'Refresh my PR page', $('fresh'))
+
+// The guide starts open where it does not push the list off the screen, and then stays as the reader leaves it.
+const GUIDE = 'pr-list-guide'
+let guide = null
+try { guide = localStorage.getItem(GUIDE) } catch {}
+$('guide').open = guide ? guide === 'open' : matchMedia('(min-width: 641px)').matches
+$('guide').ontoggle = () => { try { localStorage.setItem(GUIDE, $('guide').open ? 'open' : 'closed') } catch {} }
 
 function show(lists, when) {
   data.lists = lists

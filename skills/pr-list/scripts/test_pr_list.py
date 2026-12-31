@@ -4,6 +4,7 @@
 import contextlib
 import io
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -179,6 +180,11 @@ class Page(unittest.TestCase):
         html, data = self.data([("A", 1, [pr(1, title=title)], [])])
         self.assertNotIn("alert(1)</script>", html)
         self.assertEqual(data["lists"][0]["rows"][0]["title"], title)
+
+    def test_guide_names_every_pr_skill(self):
+        here = Path(__file__).parent
+        skills = {folder.name for folder in here.parents[1].glob("pr-*")}
+        self.assertEqual(set(re.findall(r"<code>/([\w-]+)", (here / "page.html").read_text())), skills)
 
     def test_searches_without_or(self):
         for query, parts in {
