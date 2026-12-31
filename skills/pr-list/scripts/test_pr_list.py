@@ -235,6 +235,25 @@ class Risk(unittest.TestCase):
                "summary": "<summary>x (rule ID <code>billing</code>)</summary><!-- heimdall-impact:high -->"}
         self.assertEqual(self.rated("tests/a.py", runs=[run]), "high risk: Heimdall: High impact (billing)")
 
+    def test_heimdall_alone_does_not_fail_ci(self):
+        heimdall = {"app": {"slug": "sentry-heimdall"}, "status": "completed", "conclusion": "failure"}
+        def run(status, conclusion=None):
+            return {"app": {"slug": "github-actions"}, "status": status, "conclusion": conclusion}
+        good, bad = run("completed", "success"), run("completed", "failure")
+        for runs, statuses, ci in [([heimdall, good], [], "CI green"), ([heimdall, bad], [], "CI fails"),
+                                   ([heimdall, run("in_progress")], [], "CI runs"), ([heimdall], [{"state": "error"}], "CI fails"),
+                                   ([heimdall, *[good] * 99, bad], [], "CI fails")]:
+            def api(path):
+                page = int(path.rsplit("=", 1)[1])
+                return {"statuses": statuses} if "/status?" in path else {"total_count": len(runs), "check_runs": runs[(page - 1) * 100:page * 100]}
+            one = pr(1, rest={"head": {"sha": "h"}, "changed_files": 1}, commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]})
+            with mock.patch.object(pr_list.risk, "read", return_value=(one["rest"], [], [])), \
+                 mock.patch.object(pr_list.risk, "check_types", return_value=(False, None)), \
+                 mock.patch.object(pr_list.risk, "rate", return_value=("high", "", "Heimdall: High impact")), \
+                 mock.patch.object(pr_list.risk, "api", side_effect=api):
+                pr_list.add_risk([one])
+            self.assertEqual((pr_list.ci_of(one), pr_list.risk_of(one)), (ci, "high risk: Heimdall: High impact"))
+
     def test_a_types_only_pr_is_low(self):
         with mock.patch.object(pr_list.risk, "check_types", return_value=(True, None)):
             self.assertEqual(self.rated("a.tsx"), "low risk: types or comments only")

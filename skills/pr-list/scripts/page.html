@@ -340,17 +340,21 @@ async function call(tool, input, again = true) {
   }
 }
 
+// -> [CI state, whether Heimdall fails]. Heimdall fails a PR of high risk, which has its own label.
+const HEIMDALL = 'Heimdall PR risk'
 async function ciOf(pr) {
-  const runs = []
+  let runs = []
   for (let page = 1; ; page++) {
     const part = await call('pull_request_read', { ...pr, method: 'get_check_runs', perPage: 100, page })
     runs.push(...part.check_runs ?? [])
     if (!part.check_runs?.length || runs.length >= part.total_count) break
   }
+  const high = runs.some(r => r.name === HEIMDALL && r.conclusion === 'failure')
+  if (high) runs = runs.filter(r => r.name !== HEIMDALL)
   const { statuses = [] } = await call('pull_request_read', { ...pr, method: 'get_status' })
-  if (runs.some(r => BAD.includes(r.conclusion)) || statuses.some(s => s.state === 'failure' || s.state === 'error')) return 'CI fails'
-  if (runs.some(r => r.status !== 'completed') || statuses.some(s => s.state === 'pending')) return 'CI runs'
-  return runs.length || statuses.length ? 'CI green' : 'no CI'
+  if (runs.some(r => BAD.includes(r.conclusion)) || statuses.some(s => s.state === 'failure' || s.state === 'error')) return ['CI fails', high]
+  if (runs.some(r => r.status !== 'completed') || statuses.some(s => s.state === 'pending')) return ['CI runs', high]
+  return [runs.length || statuses.length ? 'CI green' : 'no CI', high]
 }
 
 async function refresh() {
@@ -387,7 +391,7 @@ async function refresh() {
     if (unread.has(repo)) return
     const [owner, name] = repo.split('/')
     const pr = { owner, repo: name, pullNumber: Number(number) }
-    let now, ci
+    let now, ci, high
     try { now = await call('pull_request_read', { ...pr, method: 'get' }) } catch (e) {
       if (e?.code !== 'tool_error') throw e
       unread.add(repo)
@@ -395,11 +399,12 @@ async function refresh() {
       return
     }
     if (now.state !== 'open' || (l.whole && !l.found.has(r.url))) { kept.delete(r); return }
-    try { ci = await ciOf(pr) } catch (e) { if (e?.code !== 'tool_error') throw e; ci = r.ci }
+    try { [ci, high] = await ciOf(pr) } catch (e) { if (e?.code !== 'tool_error') throw e; ci = r.ci }
     const same = now.head.sha === r.head
+    const risk = same ? r.risk : ''
     let group = now.draft ? 'draft' : r.group === 'draft' ? 'todo' : r.group
     if (r.group === 'reviewed') group = same ? 'reviewed' : now.draft ? 'draft' : 'todo'
-    kept.set(r, { ...r, group, title: now.title, add: now.additions ?? 0, del: now.deletions ?? 0, head: now.head.sha, ci, risk: same ? r.risk : '' })
+    kept.set(r, { ...r, group, title: now.title, add: now.additions ?? 0, del: now.deletions ?? 0, head: now.head.sha, ci, risk: high && !risk.startsWith('high') ? 'high risk' : risk })
   }
   // One PR of each repo goes first: many failed calls make the platform slow the page down.
   const first = new Set()
@@ -427,7 +432,7 @@ async function refresh() {
     + (unread.size ? ` Not refreshed, because the connector cannot read them: ${[...unread].join(', ')}.` : '')
     + (sso.size ? ` To read ${[...sso].join(', ')}, give the connector SSO access on GitHub.` : '')
     + (next.some(l => !l.searches.length) ? ' A list with a complex search does not get new PRs here.' : '')
-    + ' New PRs and new commits have no risk label until Claude refreshes the page.')
+    + ' New PRs and new commits can lack a risk label or its reasons until Claude refreshes the page.')
   db?.doc('state/list').set({ when, lists: next }).catch(() => note('The refreshed list could not be saved. It stays until you close the page.'))
 }
 
