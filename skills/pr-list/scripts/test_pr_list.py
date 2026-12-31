@@ -186,6 +186,21 @@ class Page(unittest.TestCase):
         skills = {folder.name for folder in here.parents[1].glob("pr-*")}
         self.assertEqual(set(re.findall(r"<code>/([\w-]+)", (here / "page.html").read_text())), skills)
 
+    def test_one_list_of_my_own_names_the_page(self):
+        for args, title in {("me", "teams"): "PR list", ("mine",): "PR list", ("Flaky",): "PR list: Flaky",
+                            ("Flaky", "mine"): "PR list"}.items():
+            searches = [pr_list.resolve(a, {"Flaky": "is:pr label:flaky"}) for a in args]
+            self.assertEqual(pr_list.page_title(args, searches), title)
+        page = pr_list.html_page([], "2026-01-02T03:04:05+00:00", [], "PR list: </title><b>", ["my list"])
+        self.assertIn("<title>PR list: &lt;/title&gt;&lt;b&gt;</title>", page)
+        self.assertIn("/pr-list 'my list' as a page", page)
+
+    def test_list_takes_a_view_link(self):
+        link = "https://github.com/o/r/issues/views/abc"
+        body = io.BytesIO(b'"savedView":{"name":"Flaky","query":"is:open label:flaky"}')
+        with mock.patch("urllib.request.urlopen", return_value=body):
+            self.assertEqual(pr_list.resolve(link, {}), ("Flaky", "repo:o/r is:pr is:open label:flaky"))
+
     def test_searches_without_or(self):
         for query, parts in {
             pr_list.BUILT_IN["me"][1]: [f"user-review-requested:@me {pr_list.OPEN}", f"assignee:@me {pr_list.OPEN}"],

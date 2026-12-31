@@ -1,14 +1,14 @@
 ---
 name: pr-list
 description: Show a numbered list of GitHub PRs to work through - waiting for my review, for my teams, my own, or from a saved search - so I can act on them by number. Can also show the list as a private web page. Use for "show my PRs", "what do I need to review", "PRs for my team", "list the PRs in <saved search>", "make a page of my PRs", "refresh my PR page", or to save or remove a PR search.
-argument-hint: '[me | teams | mine | saved name | GitHub search]'
+argument-hint: '[me | teams | mine | saved name | saved view link | GitHub search] [as a page]'
 allowed-tools: Bash(python3 *pr-list/scripts/pr_list.py*)
 ---
 
 # PR list
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/scripts/pr_list.py" list [me|teams|mine|<saved name>|'<GitHub search>'] ...
+python3 "${CLAUDE_SKILL_DIR}/scripts/pr_list.py" list [me|teams|mine|<saved name>|<link to a saved GitHub view>|'<GitHub search>'] ...
 python3 "${CLAUDE_SKILL_DIR}/scripts/pr_list.py" add '<name>' '<GitHub search>'
 python3 "${CLAUDE_SKILL_DIR}/scripts/pr_list.py" add '<link to a saved GitHub view>'
 python3 "${CLAUDE_SKILL_DIR}/scripts/pr_list.py" remove '<name>'
@@ -32,9 +32,12 @@ recent list in this chat, one PR at a time. If a number is not in that list, ask
 Only when I ask for a page. Run `list --page <file>.html` with the same lists, in a
 temporary folder. It writes a finished page and prints the same list for the chat.
 
-Publish that file unchanged as an artifact, with the title "PR list". It starts
-private; never share it. For a refresh, find the artifact with that title and publish a
-new version of it, so that the link stays the same. If you cannot publish here, send me
+Publish that file unchanged as an artifact, with the title in its `<title>`. It starts
+private; never share it. A page of one saved search or view has its own title, such as
+"PR list: Flaky tests", so I can have several. Before you publish, look for my artifact
+with exactly that title. If there is one, publish a new version of it, so that the link
+stays the same. When I ask for a refresh and name no list, read the `command` in that
+page's data, and use its lists. If you cannot publish here, send me
 the file.
 
 The first time, also declare what the page can use:

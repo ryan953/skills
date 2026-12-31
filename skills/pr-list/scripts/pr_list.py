@@ -5,9 +5,11 @@ Reads from GitHub only. Saved searches live outside the repo, in
 ~/.config/pr-skills/searches.json, because they can name private work.
 """
 
+import html
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -76,9 +78,11 @@ def save(searches):
 
 
 def resolve(arg, saved):
-    """A built-in key, a saved name, or a raw GitHub search -> (title, query)."""
+    """A built-in key, a saved name, a view link, or a raw GitHub search -> (title, query)."""
     if arg in BUILT_IN:
         return BUILT_IN[arg]
+    if VIEW_LINK.fullmatch(arg):
+        return fetch_view(arg)
     for name, query in saved.items():
         if name.lower() == arg.lower():
             return name, query
@@ -87,9 +91,9 @@ def resolve(arg, saved):
     return arg, only_prs(arg)
 
 
-def parse_view(html, repo):
+def parse_view(text, repo):
     """GitHub has no API for saved views. The page of one in a public repo holds it as JSON."""
-    match = re.search(r'"savedView":(\{[^{}]*\})', html)
+    match = re.search(r'"savedView":(\{[^{}]*\})', text)
     try:
         view = json.loads(match[1]) if match else {}
     except ValueError:
@@ -98,6 +102,11 @@ def parse_view(html, repo):
         raise Problem("Could not read that view. Copy its search from the filter box, and add it with a name.")
     # On the page, the repo is implied by where the view lives.
     return view["name"], f"repo:{repo} {only_prs(view['query'])}"
+
+
+def fetch_view(link):
+    with urllib.request.urlopen(link, timeout=20) as page:
+        return parse_view(page.read().decode(), VIEW_LINK.fullmatch(link)[1])
 
 
 def parse_response(stdout, stderr):
@@ -253,7 +262,12 @@ def simple_searches(query):
     return [] if re.search(r"[()]|\bOR\b", query) else [query]
 
 
-def html_page(lists, when, queries):
+def page_title(args, searches):
+    """A page of one list of my own has that list's name, so that I can keep one page for each."""
+    return f"PR list: {searches[0][0]}" if len(args) == 1 and args[0] not in BUILT_IN else "PR list"
+
+
+def html_page(lists, when, queries, title="PR list", args=()):
     """One self-contained HTML page of the same lists, with the same numbers."""
     def row(number, group, pr):
         author = pr["author"] or {"login": "ghost", "__typename": "User"}
@@ -265,16 +279,18 @@ def html_page(lists, when, queries):
         }
 
     data = {
-        "when": when,
+        "when": when, "title": title,
+        # What to paste in a chat to make this page again.
+        "command": f"/pr-list {shlex.join(args)} as a page",
         "groups": dict(GROUPS),
         # The page shows plain text, so a warning's Markdown link becomes its bare text.
-        "lists": [{"title": title, "count": count, "searches": simple_searches(query), "rows": [row(*r) for r in rows],
+        "lists": [{"title": name, "count": count, "searches": simple_searches(query), "rows": [row(*r) for r in rows],
                    "notes": [re.sub(r"\s*\[([^\]]*)\]\([^)]*\)", "", n) for n in warnings + more]}
-                  for (title, count, rows, warnings, more), query in zip(lists, queries)],
+                  for (name, count, rows, warnings, more), query in zip(lists, queries)],
     }
     # PR titles are other people's text: "<" must not be able to end the script element.
     text = json.dumps(data).replace("<", "\\u003c")
-    return (Path(__file__).parent / "page.html").read_text().replace("__DATA__", text)
+    return (Path(__file__).parent / "page.html").read_text().replace("__TITLE__", html.escape(title)).replace("__DATA__", text)
 
 
 def fetch_rest(api, query):
@@ -380,7 +396,8 @@ def main(argv):
             if len(args) < 2:
                 raise Problem("--page needs a file to write")
             target, args = args[1], args[2:]
-        searches = [resolve(a, saved) for a in args or ["me", "teams"]]
+        args = args or ["me", "teams"]
+        searches = [resolve(a, saved) for a in args]
         results = [(title, *fetch(query)) for title, query in searches]
         found = {}
         for _, _, prs, _ in results:
@@ -389,17 +406,16 @@ def main(argv):
         add_risk(list(found.values()))
         lists = ordered(results)
         if target:
-            Path(target).write_text(html_page(lists, datetime.now(timezone.utc).isoformat(timespec="seconds"), [query for _, query in searches]))
+            when = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            Path(target).write_text(html_page(lists, when, [query for _, query in searches], page_title(args, searches), args))
         print(render(lists))
     elif command == "add" and len(args) in (1, 2):
         if len(args) == 2:
             name, query = args[0], only_prs(args[1])
         else:
-            link = VIEW_LINK.fullmatch(args[0])
-            if not link:
+            if not VIEW_LINK.fullmatch(args[0]):
                 raise Problem("Give a name and a search, or the link of a saved GitHub view.")
-            with urllib.request.urlopen(args[0], timeout=20) as page:
-                name, query = parse_view(page.read().decode(), link[1])
+            name, query = fetch_view(args[0])
         if name.lower() in BUILT_IN:
             raise Problem(f"'{name}' is a built-in list. Use another name.")
         save({**saved, name: query})
@@ -413,7 +429,7 @@ def main(argv):
     elif command == "searches":
         print("\n".join(f"{n}: {q}" for n, q in sorted(saved.items())) or "No saved searches.")
     else:
-        raise Problem("Usage: pr_list.py list [--page <file>] [name|search]... | add <name> <search> | add <view link> | remove <name> | searches")
+        raise Problem("Usage: pr_list.py list [--page <file>] [name|search|view link]... | add <name> <search> | add <view link> | remove <name> | searches")
 
 
 if __name__ == "__main__":

@@ -74,9 +74,10 @@ client. For each PR:
 
 ## On my PR page
 
-If I have an artifact with the title "PR list" (see `pr-list`), also save each result in
-its database after you report it, so that the page shows it. Look for the artifact once in
-a chat. If there is none, or this session cannot write to it, skip this and say nothing.
+If I have artifacts with the title "PR list" or "PR list: <name>" (see `pr-list`), also
+save each result in the database of each one after you report it, so that the page shows
+it. Look for them once in a chat. If there is none, or this session cannot write to it,
+skip this and say nothing.
 
 Write the document `reviews/<owner>.<name>.<N>`, and replace the one that is there:
 

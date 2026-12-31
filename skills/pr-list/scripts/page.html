@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PR list</title>
+<title>__TITLE__</title>
 <meta name="claude:search" content="A numbered list of open GitHub pull requests with links to GitHub. A person filters it by CI state, risk and author, ticks the ones that are done, reads the result of each review, and selects some to copy a request for Claude. PRs from bots are grouped by repository. Also a PR queue, review queue or pull request dashboard.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -85,7 +85,7 @@ tr{display:grid;grid-template-columns:76px 1fr}th{grid-row:1/3;width:auto;paddin
 </head>
 <body>
 <header>
-<div class="top"><div><h1>PR list</h1>
+<div class="top"><div><h1>__TITLE__</h1>
 <p id="when" class="soft"></p></div>
 <button type="button" id="ask">Copy a refresh request</button>
 <button type="button" id="refresh" hidden>Refresh</button></div>
@@ -96,7 +96,7 @@ tr{display:grid;grid-template-columns:76px 1fr}th{grid-row:1/3;width:auto;paddin
 <summary>Skills, in order</summary>
 <table>
 <tbody>
-<tr><th scope="rowgroup" rowspan="1">1. Start</th><td><code>/pr-list</code> <span class="args">[<b>me</b> | <b>teams</b> | mine | saved name | search]</span></td><td class="why">Get the list</td></tr>
+<tr><th scope="rowgroup" rowspan="1">1. Start</th><td><code>/pr-list</code> <span class="args">[<b>me</b> | <b>teams</b> | mine | saved name | view link | search]</span></td><td class="why">Get the list</td></tr>
 </tbody>
 <tbody>
 <tr><th scope="rowgroup" rowspan="3">2. Look</th><td><code>/pr-review</code> <span class="args">PR… [<b>quick</b> | deep | junior]</span></td><td class="why">Find bugs, rate the risk</td></tr>
@@ -293,7 +293,7 @@ function bar() {
 for (const ask of ['Quick check', 'Deep review', 'View', 'Approve', 'Merge']) {
   $('bar').append(button('ask ' + ask, ask, () => copy(`${ask}:\n` + rows.filter(r => picked.has(r.url)).map(r => r.url).join('\n'), ask, $('picked'))))
 }
-$('ask').onclick = () => copy('Refresh my PR page', 'Refresh my PR page', $('fresh'))
+$('ask').onclick = () => copy(data.command, data.command, $('fresh'))
 
 // The guide starts open where it does not push the list off the screen, and then stays as the reader leaves it.
 const GUIDE = 'pr-list-guide'
