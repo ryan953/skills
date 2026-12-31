@@ -430,7 +430,7 @@ const WHY = {
   not_in_manifest: 'This page is not allowed to use the GitHub connector.',
   blocked_by_policy: 'The GitHub connector does not offer the read tools to this page.',
   rate_limited: 'Too many calls. Wait some minutes, then try again.',
-  tool_error: 'GitHub refused the search.',
+  tool_error: 'GitHub refused the search. The connector can lack access to a repo in it, for example SSO access.',
 }
 $('refresh').onclick = async () => {
   $('refresh').disabled = true
