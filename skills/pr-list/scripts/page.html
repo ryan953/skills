@@ -5,53 +5,117 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PR list</title>
 <meta name="claude:search" content="A numbered list of open GitHub pull requests with links to GitHub. A person filters it by CI state, risk and author, ticks the ones that are done, reads the result of each review, and selects some to copy a request for Claude. PRs from bots are grouped by repository. Also a PR queue, review queue or pull request dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--soft:light-dark(#595959,#a8a8a8);--line:light-dark(#dcdcdc,#303030);--field:light-dark(#b8f5d0,#123524);--bad:light-dark(#b3261e,#ff9a90)}
+/* One quiet panel for each list. Only the state of a PR (CI, risk, review) has color. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f7f5,#0d1210);--panel:light-dark(#fff,#151c19);--ink:light-dark(#17211c,#e4ebe7);--soft:light-dark(#5a6760,#98a69f);--line:light-dark(#dfe6e2,#28332e);
+--good:light-dark(#14734a,#58cb94);--wait:light-dark(#865a00,#e0b252);--bad:light-dark(#b4302a,#ff9389);
+--sans:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
-header,main,footer{padding-inline:max(16px,calc((100% - 1100px)/2))}
-header{background:var(--field);padding-block:32px 20px}
-h1,h2,.n{font-family:system-ui,sans-serif;font-weight:700;line-height:1.05}
-h1{font-size:clamp(32px,7vw,48px);margin:0}h2{font-size:26px;margin:36px 0 4px}h3{font-size:16px;margin:20px 0 0}
-p{margin:6px 0}.soft{color:var(--soft);font-size:14px}
-.filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
-button{font:600 15px system-ui,sans-serif;min-height:44px;padding:0 16px;border:1.5px solid var(--ink);border-radius:22px;background:none;color:inherit;cursor:pointer}
-button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-ol{list-style:none;margin:0;padding:0}
-li{display:grid;grid-template-columns:44px 40px minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
-li.done .what{opacity:.45;text-decoration:line-through}
-.n{font-size:22px}.n.new{font-size:14px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);overflow-x:clip}
+header,main,footer{max-width:1032px;margin-inline:auto;padding-inline:16px}
+header{padding-block:28px 0}
+p{margin:0}h1,h2,h3{margin:0;font-weight:600;line-height:1.25}
+h1{font-size:22px;letter-spacing:-.01em}h2{font-size:15px;overflow-wrap:anywhere}h3{font-size:12px;font-weight:500;color:var(--soft);padding:14px 14px 6px}
+.soft,#fresh,#note{color:var(--soft);font-size:12.5px}
+#fresh:not(:empty),#note:not(:empty){margin-top:10px;max-width:75ch}
+.top,.filters,.state,h2{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.top>div:first-child{margin-inline-end:auto}
+#filters{margin-top:18px;gap:6px}
+button{position:relative;font:500 13px var(--sans);min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:inherit;cursor:pointer}
+/* A touch target larger than the visible button. */
+button::after{content:"";position:absolute;inset:-6px -3px}
+button:hover{border-color:var(--soft)}
+#refresh,button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+:focus-visible{outline:2px solid var(--good);outline-offset:2px}
 [hidden]{display:none!important}button:disabled{opacity:.5;cursor:default}
-label{display:grid;place-items:center;width:44px;height:44px;cursor:pointer}
-input{width:20px;height:20px;accent-color:var(--ink)}
-.what a{color:inherit;font-weight:600;text-underline-offset:3px;overflow-wrap:anywhere}
-.bad{color:var(--bad);font-weight:600}
-li button,summary button{border-color:var(--line)}
-details{border-bottom:1px solid var(--line)}
-summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:60px;padding:8px 0 8px 12px;cursor:pointer;font-weight:600}
-summary::before{content:"";width:10px;height:10px;border:solid;border-width:0 2px 2px 0;transform:rotate(-45deg);margin-inline-end:10px}
+.count{font-weight:400;opacity:.7;font-variant-numeric:tabular-nums}
+section{margin-top:28px}section>p{margin-top:8px}
+.panel{margin-top:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:clip}
+.panel>p{padding:14px}.panel>*+ol,.panel>*+details{border-top:1px solid var(--line)}.panel>h3+*{border-top:0!important}.panel>*+h3{border-top:1px solid var(--line)}
+.query{font:500 13px var(--mono)}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:44px 30px minmax(0,1fr) auto auto;column-gap:0;align-items:center;padding:9px 14px 9px 0}
+li+li,details ol{border-top:1px solid var(--line)}
+li:has(:checked){background:color-mix(in srgb,var(--good) 7%,transparent)}
+li.done .what,li.done .state{opacity:.5}li.done .what a{text-decoration:line-through}
+.n{font:12.5px var(--mono);color:var(--soft)}.n.new{font-size:11px;color:var(--good)}
+label{display:grid;place-items:center;height:44px;margin-block:-6px;cursor:pointer}
+input{width:16px;height:16px;margin:0;accent-color:var(--good)}
+.what a{color:inherit;font-weight:500;text-decoration:none;overflow-wrap:anywhere}.what a:hover{text-decoration:underline;text-underline-offset:3px}
+.what p{margin-top:2px;overflow-wrap:anywhere}.ref{font:12px var(--mono)}
+.state{gap:6px;padding-inline:16px;justify-content:flex-end}
+.tag{--c:var(--soft);display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--c);white-space:nowrap}
+.tag::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.tag.none::before{background:none;box-shadow:inset 0 0 0 1.5px currentColor}
+.tag.risk{padding:1px 8px;border-radius:99px;background:color-mix(in srgb,var(--c) 12%,transparent);white-space:normal}.tag.risk::before{content:none}
+.good{--c:var(--good);color:var(--good)}.wait{--c:var(--wait);color:var(--wait)}.bad{--c:var(--bad);color:var(--bad)}
+li>button{min-height:28px;padding:0 10px;font-size:12.5px}
+summary{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:9px 14px 9px 18px;cursor:pointer;font-weight:500;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";width:7px;height:7px;border:solid var(--soft);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-inline-end:9px}
 details[open]>summary::before{transform:rotate(45deg)}
-summary button{margin-inline-start:auto}
-details li:last-child{border-bottom:0}
-.result{margin:6px 0 0;padding:6px 10px;background:var(--field);border-radius:6px;font-size:14px;overflow-wrap:anywhere}
-.result.plain{background:none;border:1px solid var(--line)}
-#bar{position:sticky;bottom:0;background:var(--ink);color:var(--bg);display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px max(16px,calc((100% - 1100px)/2))}
-#bar[hidden]{display:none}#bar button{border-color:var(--bg)}#bar span{margin-inline-end:auto}
-footer{padding-block:28px 40px}
-@media(max-width:600px){li{grid-template-columns:44px 32px minmax(0,1fr)}li button{grid-column:3;justify-self:start}}
+summary button{margin-inline-start:auto;min-height:28px;padding:0 10px;font-size:12.5px}
+.result{margin-top:6px!important;padding-inline-start:9px;border-inline-start:2px solid var(--good);font-size:12.5px}
+.result.plain{border-color:var(--line)}.result:has(.bad){border-color:var(--bad)}
+#guide{margin-top:18px}#guide summary{padding-block:8px;font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:12.5px;border-top:1px solid var(--line)}
+tbody+tbody{border-top:1px solid var(--line)}th,td{padding:4px 14px 4px 0;text-align:start;vertical-align:baseline}
+th{width:84px;padding-inline-start:18px;font-weight:500;white-space:nowrap}
+code{font:500 12.5px var(--mono);white-space:nowrap}.args{font:12px var(--mono);color:var(--soft)}.args b{font-weight:500;color:var(--good)}
+.why{color:var(--soft)}#guide p{padding:8px 18px;border-top:1px solid var(--line)}
+#bar{position:sticky;bottom:12px;width:min(1000px,100% - 24px);margin:20px auto 0;padding:10px 10px 10px 16px;border-radius:12px;background:var(--ink);color:var(--bg);display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;box-shadow:0 8px 24px rgb(0 0 0/.2)}
+#bar button{background:none;color:inherit;border-color:color-mix(in srgb,var(--bg) 35%,transparent)}#bar button:hover{border-color:var(--bg)}#bar span{margin-inline-end:auto}
+footer{padding-block:20px 36px}
+@media(max-width:640px){
+header{padding-top:20px}
+li{grid-template-columns:42px 28px minmax(0,1fr) auto;align-items:start;padding-block:11px}
+label{margin-block:-12px 0}.n{padding-top:2px}.state{grid-column:3/-1;grid-row:2;padding:6px 0 0;justify-content:flex-start;gap:10px}
+li>button{grid-column:4;grid-row:1;width:30px;min-height:30px;padding:0;margin-inline-start:10px;font-size:0}
+li>button::before{content:"";display:block;width:5px;height:10px;margin:-3px auto 0;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg);opacity:.4}
+li>button[aria-pressed=true]::before{opacity:1}
+#bar span{flex-basis:100%}
+tr{display:grid;grid-template-columns:76px 1fr}th{grid-row:1/3;width:auto;padding-inline-start:14px}td{grid-column:2;padding-block:4px 0}.why{padding-block:0 4px}#guide p{padding-inline:14px}
+}
 </style>
 </head>
 <body>
 <header>
-<h1>PR list</h1>
-<p id="when"></p>
-<div class="filters"><button type="button" id="refresh" hidden>Refresh</button>
-<button type="button" id="ask">Copy a refresh request</button></div>
+<div class="top"><div><h1>PR list</h1>
+<p id="when" class="soft"></p></div>
+<button type="button" id="ask">Copy a refresh request</button>
+<button type="button" id="refresh" hidden>Refresh</button></div>
 <p id="fresh" role="status"></p>
 <p id="note" role="status"></p>
 <div class="filters" id="filters" role="group" aria-label="Filter the list"></div>
+<details class="panel" id="guide">
+<summary>Skills, in order</summary>
+<table>
+<tbody>
+<tr><th scope="rowgroup" rowspan="1">1. Start</th><td><code>/pr-list</code> <span class="args">[<b>me</b> | <b>teams</b> | mine | saved name | search]</span></td><td class="why">Get the list</td></tr>
+</tbody>
+<tbody>
+<tr><th scope="rowgroup" rowspan="3">2. Look</th><td><code>/pr-review</code> <span class="args">PR… [<b>quick</b> | deep | junior]</span></td><td class="why">Find bugs, rate the risk</td></tr>
+<tr><td><code>/pr-view</code> <span class="args">PR [<b>github</b> | revdiff]</span></td><td class="why">Read it yourself</td></tr>
+<tr><td><code>/pr-screenshots</code> <span class="args">PR [<b>junior</b> | local]</span></td><td class="why">See what changes on screen</td></tr>
+</tbody>
+<tbody>
+<tr><th scope="rowgroup" rowspan="1">3. Fix</th><td><code>/pr-ci</code> <span class="args">PR</span></td><td class="why">Get CI to green</td></tr>
+</tbody>
+<tbody>
+<tr><th scope="rowgroup" rowspan="2">4. Decide</th><td><code>/pr-ready</code> <span class="args">PR [reviewers]</span></td><td class="why">Your draft: ask for review</td></tr>
+<tr><td><code>/pr-approve</code> <span class="args">link</span></td><td class="why">Approve another person’s PR</td></tr>
+</tbody>
+<tbody>
+<tr><th scope="rowgroup" rowspan="1">5. Finish</th><td><code>/pr-merge</code> <span class="args">PR</span></td><td class="why">Merge, or merge when ready</td></tr>
+</tbody>
+</table>
+<p class="soft">PR is a link, owner/name#N or a number from the list. /pr-approve needs the link or owner/name#N. The green options are the default. Skip the steps that you do not need.</p>
+</details>
 </header>
 <main id="lists"></main>
 <div id="bar" hidden><span id="picked" role="status"></span></div>
@@ -150,13 +214,14 @@ function item(r) {
   const box = make('input', { type: 'checkbox', checked: picked.has(r.url), ariaLabel: 'Select ' + r.ref })
   box.dataset.k = 'box ' + r.url
   box.onchange = () => { picked[box.checked ? 'add' : 'delete'](r.url); bar() }
-  const size = r.add == null ? '' : ` · +${r.add} -${r.del}`
-  const info = make('p', { className: 'soft' }, `${r.ref}${size} · ${r.who}${r.bot ? ' (bot)' : ''} · `,
-    make('span', { className: r.ci === 'CI fails' ? 'bad' : '' }, r.ci))
-  if (r.risk) info.append(' · ', make('strong', { className: r.risk.startsWith('high') ? 'bad' : '' }, r.risk))
+  const info = make('p', { className: 'soft' }, make('span', { className: 'ref' }, r.ref), ` · ${r.who}${r.bot ? ' (bot)' : ''}`,
+    r.add == null ? '' : ` · +${r.add}\u00a0−${r.del}`)
+  const ci = { 'CI green': 'good', 'CI runs': 'wait', 'CI fails': 'bad' }[r.ci] ?? 'none'
+  const state = make('div', { className: 'state' }, make('span', { className: 'tag ' + ci }, r.ci))
+  if (r.risk) state.append(make('span', { className: 'tag risk ' + (r.risk.startsWith('high') ? 'bad' : r.risk.startsWith('low') ? 'good' : '') }, r.risk))
   const mark = button('done ' + r.url, 'Done', () => setDone(r, !isDone(r)), { ariaPressed: String(isDone(r)), ariaLabel: r.ref + ' is done' })
   return make('li', { className: isDone(r) ? 'done' : '' }, make('label', {}, box), make('span', { className: r.n === 'new' ? 'n new' : 'n' }, r.n),
-    make('div', {}, make('div', { className: 'what' }, make('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.title }), info), ...result(r)), mark)
+    make('div', {}, make('div', { className: 'what' }, make('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.title }), info), ...result(r)), state, mark)
 }
 
 // Three or more bot PRs in one repo share a row that opens. The numbers stay as in the chat.
@@ -187,21 +252,30 @@ function items(list, where) {
   ]
 }
 
+function filterButton(name, count, i) {
+  const b = button('filter ' + name, name, () => { filter = i; draw() }, { ariaPressed: String(i === filter) })
+  b.append(' ', make('span', { className: 'count' }, count))
+  return b
+}
+
 function draw() {
   const focus = document.activeElement?.dataset?.k
   $('filters').replaceChildren(...FILTERS.flatMap(([name, test], i) => {
     const count = rows.filter(test).length
-    return count || !i || i === filter ? [button('filter ' + name, `${name} ${count}`, () => { filter = i; draw() }, { ariaPressed: String(i === filter) })] : []
+    return count || !i || i === filter ? [filterButton(name, count, i)] : []
   }))
   $('lists').replaceChildren(...data.lists.map((l, i) => {
     const shown = l.rows.filter(FILTERS[filter][1])
-    const part = make('section', {}, make('h2', {}, `${l.title} (${l.count})`), ...l.notes.map(n => make('p', { className: 'bad' }, n)))
+    // A list with no name has its GitHub search as the title.
+    const title = make('span', { className: /\w:\S/.test(l.title) ? 'query' : '' }, l.title)
+    const panel = make('div', { className: 'panel' })
+    const part = make('section', {}, make('h2', {}, title, ' ', make('span', { className: 'count' }, l.count)), ...l.notes.map(n => make('p', { className: 'soft' }, n)), panel)
     for (const [key, name] of Object.entries(data.groups)) {
       const some = shown.filter(r => r.group === key)
-      if (some.length && name) part.append(make('h3', {}, name))
-      part.append(...items(some, `${i} ${key}`))
+      if (some.length && name) panel.append(make('h3', {}, name))
+      panel.append(...items(some, `${i} ${key}`))
     }
-    if (!shown.length) part.append(make('p', { className: 'soft' }, l.rows.length ? 'No PRs match this filter.' : 'Nothing here.'))
+    if (!shown.length) panel.append(make('p', { className: 'soft' }, l.rows.length ? 'No PRs match this filter.' : 'Nothing here.'))
     return part
   }))
   if (focus) document.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true })
@@ -216,10 +290,17 @@ function bar() {
   $('bar').hidden = !picked.size
   $('picked').textContent = `${picked.size} selected. Copy for Claude:`
 }
-for (const ask of ['Quick check', 'Deep review', 'Open', 'Approve', 'Merge']) {
+for (const ask of ['Quick check', 'Deep review', 'View', 'Approve', 'Merge']) {
   $('bar').append(button('ask ' + ask, ask, () => copy(`${ask}:\n` + rows.filter(r => picked.has(r.url)).map(r => r.url).join('\n'), ask, $('picked'))))
 }
 $('ask').onclick = () => copy('Refresh my PR page', 'Refresh my PR page', $('fresh'))
+
+// The guide starts open where it does not push the list off the screen, and then stays as the reader leaves it.
+const GUIDE = 'pr-list-guide'
+let guide = null
+try { guide = localStorage.getItem(GUIDE) } catch {}
+$('guide').open = guide ? guide === 'open' : matchMedia('(min-width: 641px)').matches
+$('guide').ontoggle = () => { try { localStorage.setItem(GUIDE, $('guide').open ? 'open' : 'closed') } catch {} }
 
 function show(lists, when) {
   data.lists = lists
@@ -263,7 +344,7 @@ async function ciOf(pr) {
 }
 
 async function refresh() {
-  const when = new Date().toISOString(), unread = new Set()
+  const when = new Date().toISOString(), unread = new Set(), sso = new Set()
   const say = text => { $('fresh').textContent = text }
   say('Searching GitHub…')
   const seen = new Set(rows.map(r => r.url))
@@ -281,7 +362,7 @@ async function refresh() {
       seen.add(i.html_url)
       const login = i.user?.login ?? 'ghost'
       return { n: 'new', group: i.draft ? 'draft' : 'todo', url: i.html_url, title: i.title, add: null, del: null,
-        ref: `${i.repository_url.split('/repos/')[1]}#${i.number}`, head: null, who: login.replace(/\[bot\]$/, ''), bot: login.endsWith('[bot]'), ci: 'no CI', risk: '' }
+        ref: `${i.repository_url.split('/repos/')[1]}#${i.number}`, head: null, who: login.replace(/\[bot\]$/, ''), bot: login.endsWith('[bot]'), ci: 'CI unknown', risk: '' }
     })
     // With all matches at hand, a PR that is not among them has left the list.
     lists.push({ ...l, found, whole: all, total, rows: [...l.rows, ...added] })
@@ -300,6 +381,7 @@ async function refresh() {
     try { now = await call('pull_request_read', { ...pr, method: 'get' }) } catch (e) {
       if (e?.code !== 'tool_error') throw e
       unread.add(repo)
+      if (/SAML/.test(e.message)) sso.add(owner)
       return
     }
     if (now.state !== 'open' || (l.whole && !l.found.has(r.url))) { kept.delete(r); return }
@@ -333,6 +415,7 @@ async function refresh() {
   show(next, when)
   say(`Refreshed: ${more} new, ${gone} gone.`
     + (unread.size ? ` Not refreshed, because the connector cannot read them: ${[...unread].join(', ')}.` : '')
+    + (sso.size ? ` To read ${[...sso].join(', ')}, give the connector SSO access on GitHub.` : '')
     + (next.some(l => !l.searches.length) ? ' A list with a complex search does not get new PRs here.' : '')
     + ' New PRs and new commits have no risk label until Claude refreshes the page.')
   db?.doc('state/list').set({ when, lists: next }).catch(() => note('The refreshed list could not be saved. It stays until you close the page.'))
