@@ -14,11 +14,12 @@ concurrency:
 
 jobs:
   test:
-    # macOS too: it has bash 3.2 and BSD tools, and the skills run there.
+    # macOS has bash 3.2 and BSD tools, and the skills run there. Its runners can take
+    # many minutes to start, so it runs after a merge and does not hold up a PR.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
