@@ -67,6 +67,71 @@ class Fetch(unittest.TestCase):
         self.assertEqual(self.fetch(0), [])
 
 
+class Rest(unittest.TestCase):
+    """GraphQL is blocked, o/r is attached to the session and o/closed is not."""
+
+    BLOCKED = json.dumps({"message": "GitHub GraphQL is not available from Claude Code sessions"})
+
+    def gh(self, command, **_):
+        args = command[2:]
+        text = " ".join(args)
+        self.calls.append(text)
+
+        def item(number, repo="o/r", **over):
+            return {
+                "number": number, "title": f"PR {number}", "html_url": f"https://github.com/{repo}/pull/{number}",
+                "repository_url": f"https://api.github.com/repos/{repo}", "draft": False,
+                "user": {"login": "junior[bot]", "type": "Bot"}, **over,
+            }
+
+        everything = [item(1), item(2), item(3), item(4, "o/closed")]
+        review = {"user": {"login": "me"}, "state": "APPROVED", "commit_id": "head"}
+        if args[0] == "graphql":
+            return mock.Mock(stdout=f"HTTP/1.1 403 Forbidden\r\n\r\n{self.BLOCKED}", stderr="gh: no", returncode=1)
+        if "search/issues" in text:
+            found = everything
+            for word, numbers in (("status:success", (1, 4)), ("status:failure", (2,)), ("review:approved", (2,))):
+                if word in text:
+                    found = [i for i in everything if i["number"] in numbers]
+            body = {"total_count": len(found), "incomplete_results": False, "items": found}
+        elif "repos/o/closed" in text:
+            return mock.Mock(stdout="", stderr="gh: no access", returncode=1)
+        elif "/reviews" in text:
+            body = [review] if "pulls/3/" in text else []
+        elif "/pulls/" in text:
+            body = {"additions": 5, "deletions": 2, "head": {"sha": "head"}}
+        else:
+            body = {"login": "me"}
+        return mock.Mock(stdout=json.dumps(body), stderr="", returncode=0)
+
+    def setUp(self):
+        self.calls = []
+        for patch in (mock.patch.object(pr_list.shutil, "which", return_value="gh"),
+                      mock.patch.object(pr_list.subprocess, "run", side_effect=self.gh)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_blocked_graphql_gives_the_same_list_from_rest(self):
+        text = pr_list.render([("A", *pr_list.fetch("a OR b"))])
+        self.assertIn("1. [o/r#1](https://github.com/o/r/pull/1) PR 1 · +5 -2 · junior (bot) · CI green", text)
+        self.assertIn("Already approved:\n\n3. [o/r#2]", text)
+        self.assertIn("Reviewed by you:\n\n4. [o/r#3](https://github.com/o/r/pull/3) PR 3 · +5 -2 · junior (bot) · CI runs or none", text)
+
+    def test_an_unreadable_repo_keeps_its_prs_and_says_what_is_missing(self):
+        _, prs, warnings = pr_list.fetch("a OR b")
+        text = pr_list.render([("A", 4, prs, warnings)])
+        self.assertIn("o/closed#4](https://github.com/o/closed/pull/4) PR 4 · junior (bot) · CI green", text)
+        self.assertIn("in o/closed:", text)
+
+    def test_filters_apply_to_the_whole_search(self):
+        pr_list.fetch("a OR b")
+        self.assertTrue(any("q=(a OR b) is:pr status:success" in c for c in self.calls))
+
+    def test_another_graphql_error_does_not_fall_back(self):
+        with self.assertRaisesRegex(pr_list.Problem, "Bad credentials"):
+            pr_list.parse_response('HTTP/2.0 401\r\n\r\n{"message": "Bad credentials"}', "")
+
+
 class Render(unittest.TestCase):
     def test_numbers_run_through_the_lists_and_repeats_are_dropped(self):
         text = pr_list.render([("A", 2, [pr(1), pr(2)], []), ("B", 2, [pr(2), pr(3)], [])])

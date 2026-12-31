@@ -30,7 +30,8 @@ If the facts show `error:`, ask me which PR in plain text, then run
 
 In one reply, write `#<PR_NUMBER> <PR_TITLE> (<AUTHOR>, <AUTHOR_CLASS>)`, then
 `SUMMARY` exactly as printed when `ASK_MERGE=yes`, then make **one**
-AskUserQuestion call holding every question that applies:
+AskUserQuestion call holding every question that applies (if this session has no
+AskUserQuestion, ask the same questions the way it does ask me things):
 
 | When | Header | Question | Options |
 |------|--------|----------|---------|
@@ -83,3 +84,8 @@ label (`LABEL_ADDED`), merge (`RESULT`), then `PR_URL`.
 | `scripts/pr-facts.sh` | no | author class, approval, CI, threads, `NEXT`, `RECOMMEND` |
 | `scripts/apply.sh` | yes | `--dry-run` prints the gh commands instead; never uses `--admin` |
 | `scripts/lib.test.sh` | no | tests for the decision functions in `scripts/lib.sh` |
+| `scripts/rest.test.sh` | no | tests for `scripts/rest.sh`, with a fake `gh` |
+
+Where GraphQL is blocked (Claude's cloud sessions), both scripts switch to REST
+through `scripts/rest.sh` with the same `gh` sign-in. The PR's repo must be attached
+to the session. If the facts say it is not, attach it and run `scripts/pr-facts.sh` again.

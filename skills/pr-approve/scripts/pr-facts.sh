@@ -21,6 +21,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
+# shellcheck source=rest.sh
+. "$HERE/rest.sh"
 
 command -v gh >/dev/null 2>&1 || die "gh (GitHub CLI) not found on PATH"
 command -v jq >/dev/null 2>&1 || die "jq not found on PATH"
@@ -37,15 +39,18 @@ done
 
 PARSED="$(parse_target "$TARGET" "$REPO_ARG")"
 if [ -z "$PARSED" ]; then
-    URL="$(gh pr view ${TARGET:+"${TARGET#\#}"} ${REPO_ARG:+--repo "$REPO_ARG"} --json url -q .url)" \
-        || die "no PR found for '${TARGET:-current branch}'"
+    if ! URL="$(gh pr view ${TARGET:+"${TARGET#\#}"} ${REPO_ARG:+--repo "$REPO_ARG"} --json url -q .url 2>&1)"; then
+        graphql_blocked "$URL" || die "no PR found for '${TARGET:-current branch}': $URL"
+        URL="$(rest_find_pr "$TARGET" "$REPO_ARG")" || die "no PR found for '${TARGET:-current branch}'"
+    fi
     PARSED="$(parse_target "$URL")"
 fi
 read -r OWNER NAME NUMBER <<<"$PARSED"
 
 # Checks come from a separate gh call; run it alongside the GraphQL query.
 CHECKS_FILE="$(mktemp)"
-trap 'rm -f "$CHECKS_FILE"' EXIT
+GRAPHQL_ERR="$(mktemp)"
+trap 'rm -f "$CHECKS_FILE" "$GRAPHQL_ERR"' EXIT
 { gh pr checks "$NUMBER" --repo "$OWNER/$NAME" --json name,bucket 2>/dev/null || printf '[]'; } \
     > "$CHECKS_FILE" &
 CHECKS_PID=$!
@@ -70,8 +75,12 @@ QUERY='query($owner: String!, $name: String!, $number: Int!) {
     }
   }
 }'
-RAW="$(gh api graphql -F owner="$OWNER" -F name="$NAME" -F number="$NUMBER" -f query="$QUERY")" \
-    || die "could not load $OWNER/$NAME#$NUMBER"
+GH_API=graphql
+if ! RAW="$(gh api graphql -F owner="$OWNER" -F name="$NAME" -F number="$NUMBER" -f query="$QUERY" 2>"$GRAPHQL_ERR")"; then
+    graphql_blocked "$RAW$(cat "$GRAPHQL_ERR")" || die "could not load $OWNER/$NAME#$NUMBER: $(cat "$GRAPHQL_ERR")"
+    GH_API=rest
+    RAW="$(rest_facts "$OWNER" "$NAME" "$NUMBER")" || die "could not load $OWNER/$NAME#$NUMBER"
+fi
 ME="$(printf '%s' "$RAW" | jq -r '.data.viewer.login')"
 DATA="$(printf '%s' "$RAW" | jq '.data.repository')"
 pr() { printf '%s' "$DATA" | jq -r ".pullRequest | $1"; }
@@ -110,6 +119,9 @@ AUTO_MERGE_ON="$(pr 'if .autoMergeRequest then "yes" else "no" end')"
 MERGE_STATE="$(pr .mergeStateStatus)"
 
 wait "$CHECKS_PID" || true
+if [ "$GH_API" = rest ]; then
+    rest_checks "$REPO" "$(pr .headRefOid)" > "$CHECKS_FILE" || die "could not load the checks of $REPO#$NUMBER"
+fi
 RAW_CHECKS="$(cat "$CHECKS_FILE")"
 CHECKS="$(requeue_dispatch "$RAW_CHECKS" "$LABEL_WILL_QUEUE")"
 LABEL_NOTE="$LABEL_WILL_QUEUE"
@@ -133,6 +145,7 @@ UNRESOLVED="$(pr '.reviewThreads.nodes | map(select(.isResolved | not)) | length
 MERGE_CHOICE="$(merge_choice "$CI_STATE" "$MERGE_STATE" "$AUTO_MERGE_ALLOWED" "$LABEL_WILL_QUEUE")"
 RECOMMEND="$(recommend "$UNRESOLVED" "$CI_STATE" "$MERGE_STATE" "$AUTO_MERGE_ALLOWED" "$LABEL_WILL_QUEUE")"
 
+emit GH_API             "$GH_API"
 emit REPO               "$REPO"
 emit PR_NUMBER          "$NUMBER"
 emit PR_TITLE           "$(pr .title)"
