@@ -18,7 +18,8 @@ for a in "$@"; do case "$a" in --output=*) out="${a#--output=}" ;; esac; done
 { echo "## notes"; cat; } > "$out"
 FAKE
 chmod +x "$tmp"/bin/*
-run() { timeout 30 bash "$here/revdiff-pr.sh" https://github.com/o/r/pull/7; }
+# macOS has no `timeout`, but it has perl.
+run() { perl -e 'alarm shift; exec @ARGV' 30 bash "$here/revdiff-pr.sh" https://github.com/o/r/pull/7; }
 
 run 2> "$tmp/err" && fail "it ran without tmux"
 grep -q "tmux is not running" "$tmp/err" || fail "no reason given without tmux"
