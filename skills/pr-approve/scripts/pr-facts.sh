@@ -64,7 +64,7 @@ QUERY='query($owner: String!, $name: String!, $number: Int!) {
       author { __typename login }
       labels(first: 50) { nodes { name } }
       autoMergeRequest { mergeMethod }
-      latestOpinionatedReviews(first: 100) { nodes { author { login } state } }
+      latestOpinionatedReviews(first: 100) { nodes { author { __typename login } state } }
       headRefOid
       commits(last: 100) { nodes { commit { oid messageHeadline additions deletions changedFilesIfAvailable
         authors(first: 5) { nodes { user { login } } } } } }
@@ -95,6 +95,12 @@ CLASS="$(classify_author "$ME" "$LOGIN" "$(pr .author.__typename)" "$(pr .headRe
 MY_APPROVAL="$(printf '%s' "$DATA" | jq -r --arg me "$ME" \
     '[.pullRequest.latestOpinionatedReviews.nodes[] | select(.author.login == $me and .state == "APPROVED")]
      | if length > 0 then "yes" else "no" end')"
+
+# People only: a bot's approval is not a review.
+reviewers_with() {
+    printf '%s' "$DATA" | jq -r --arg s "$1" '[.pullRequest.latestOpinionatedReviews.nodes[]
+        | select(.state == $s and .author != null and (.author.__typename // "User") != "Bot") | .author.login] | join(", ")'
+}
 
 # My fixup commits on someone else's PR mean my approval covers my own changes
 # too, so the question has to say so before I answer it.
@@ -161,6 +167,8 @@ emit AUTHOR_CLASS       "$CLASS"
 emit MY_APPROVAL        "$MY_APPROVAL"
 emit MY_COMMITS         "$MY_COMMITS"
 emit MY_COMMIT_LIST     "$MY_COMMIT_LIST"
+emit APPROVED_BY        "$(reviewers_with APPROVED)"
+emit CHANGES_BY         "$(reviewers_with CHANGES_REQUESTED)"
 emit HEAD_SHA           "$(pr .headRefOid)"
 emit NEXT               "$(next_step "$STATE" "$CLASS" "$MY_APPROVAL" "$AUTO_MERGE_ON")"
 emit STOP_REASON        "$(stop_reason "$STATE" "$CLASS" "$MY_APPROVAL")"
@@ -174,6 +182,7 @@ emit MERGE_STATE        "$MERGE_STATE"
 emit MERGE_METHOD       "$MERGE_METHOD"
 emit AUTO_MERGE_ALLOWED "$AUTO_MERGE_ALLOWED"
 emit AUTO_MERGE_ON      "$AUTO_MERGE_ON"
+emit CI_FAILING         "$CI_FAILING"
 emit CI_STATE           "$CI_STATE"
 emit UNRESOLVED         "$UNRESOLVED"
 emit RECOMMEND          "$RECOMMEND"
