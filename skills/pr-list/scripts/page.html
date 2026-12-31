@@ -62,8 +62,8 @@ details[open]>summary::before{transform:rotate(45deg)}
 summary button{margin-inline-start:auto;min-height:28px;padding:0 10px;font-size:12.5px}
 .result{margin-top:6px!important;padding-inline-start:9px;border-inline-start:2px solid var(--good);font-size:12.5px}
 .result.plain{border-color:var(--line)}.result:has(.bad){border-color:var(--bad)}
-.what .reasons{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:5px;font-size:12px}.reasons strong{font-weight:500;margin-inline-end:4px}
-.reasons span{padding:0 7px;border:1px solid color-mix(in srgb,var(--bad) 45%,transparent);border-radius:5px}
+.what .reasons{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;font-size:12px;color:var(--bad)}
+.reasons span{padding:0 7px;border:1px solid color-mix(in srgb,currentColor 45%,transparent);border-radius:5px}
 #guide{margin-top:18px}#guide summary{padding-block:8px;font-size:13px}
 table{border-collapse:collapse;width:100%;font-size:12.5px;border-top:1px solid var(--line)}
 tbody+tbody{border-top:1px solid var(--line)}th,td{padding:4px 14px 4px 0;text-align:start;vertical-align:baseline}
@@ -212,10 +212,10 @@ function result(r) {
     v.summary ? `. ${v.summary}` : '', old ? ' (of older commits)' : '')]
 }
 
-// Heimdall ends its sentence with the areas in parentheses. Each one gets its own label.
-function reasons(text) {
-  const [, says, areas] = text.match(/^(.*?)\s*\(([^()]*)\)$/) ?? [, text, '']
-  return make('p', { className: 'reasons' }, make('strong', { className: 'bad' }, says), ...areas.split(', ').filter(Boolean).flatMap(a => [' ', make('span', {}, a)]))
+// Only Heimdall says "high". It names the areas in parentheses at the end of its sentence.
+function reasons(risk) {
+  const areas = risk.match(/^high.*\(([^()]*)\)$/)?.[1].split(', ') ?? []
+  return areas.length ? [make('p', { className: 'reasons' }, ...areas.flatMap(a => [make('span', {}, a), ' ']))] : []
 }
 
 function item(r) {
@@ -226,13 +226,11 @@ function item(r) {
     r.add == null ? '' : ` · +${r.add}\u00a0−${r.del}`)
   const ci = { 'CI green': 'good', 'CI runs': 'wait', 'CI fails': 'bad' }[r.ci] ?? 'none'
   const state = make('div', { className: 'state' }, make('span', { className: 'tag ' + ci }, r.ci))
-  // Heimdall's reason can be a long sentence, which beside the title would leave the title no room.
-  const long = r.risk.length > 40
-  if (r.risk) state.append(make('span', { className: 'tag risk ' + (r.risk.startsWith('high') ? 'bad' : r.risk.startsWith('low') ? 'good' : '') }, long ? r.risk.split(':')[0] : r.risk))
-  const why = long ? [reasons(r.risk.slice(r.risk.indexOf(':') + 1).trim())] : []
+  const high = r.risk.startsWith('high')
+  if (r.risk) state.append(make('span', { className: 'tag risk ' + (high ? 'bad' : 'good') }, high ? 'high risk' : r.risk))
   const mark = button('done ' + r.url, 'Done', () => setDone(r, !isDone(r)), { ariaPressed: String(isDone(r)), ariaLabel: r.ref + ' is done' })
   return make('li', { className: isDone(r) ? 'done' : '' }, make('label', {}, box), make('span', { className: r.n === 'new' ? 'n new' : 'n' }, r.n),
-    make('div', {}, make('div', { className: 'what' }, make('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.title }), info, ...why), ...result(r)), state, mark)
+    make('div', {}, make('div', { className: 'what' }, make('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.title }), info, ...reasons(r.risk)), ...result(r)), state, mark)
 }
 
 // Three or more bot PRs in one repo share a row that opens. The numbers stay as in the chat.
