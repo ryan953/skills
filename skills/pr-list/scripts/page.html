@@ -344,7 +344,7 @@ async function ciOf(pr) {
 }
 
 async function refresh() {
-  const when = new Date().toISOString(), unread = new Set()
+  const when = new Date().toISOString(), unread = new Set(), sso = new Set()
   const say = text => { $('fresh').textContent = text }
   say('Searching GitHub…')
   const seen = new Set(rows.map(r => r.url))
@@ -362,7 +362,7 @@ async function refresh() {
       seen.add(i.html_url)
       const login = i.user?.login ?? 'ghost'
       return { n: 'new', group: i.draft ? 'draft' : 'todo', url: i.html_url, title: i.title, add: null, del: null,
-        ref: `${i.repository_url.split('/repos/')[1]}#${i.number}`, head: null, who: login.replace(/\[bot\]$/, ''), bot: login.endsWith('[bot]'), ci: 'no CI', risk: '' }
+        ref: `${i.repository_url.split('/repos/')[1]}#${i.number}`, head: null, who: login.replace(/\[bot\]$/, ''), bot: login.endsWith('[bot]'), ci: 'CI unknown', risk: '' }
     })
     // With all matches at hand, a PR that is not among them has left the list.
     lists.push({ ...l, found, whole: all, total, rows: [...l.rows, ...added] })
@@ -381,6 +381,7 @@ async function refresh() {
     try { now = await call('pull_request_read', { ...pr, method: 'get' }) } catch (e) {
       if (e?.code !== 'tool_error') throw e
       unread.add(repo)
+      if (/SAML/.test(e.message)) sso.add(owner)
       return
     }
     if (now.state !== 'open' || (l.whole && !l.found.has(r.url))) { kept.delete(r); return }
@@ -414,6 +415,7 @@ async function refresh() {
   show(next, when)
   say(`Refreshed: ${more} new, ${gone} gone.`
     + (unread.size ? ` Not refreshed, because the connector cannot read them: ${[...unread].join(', ')}.` : '')
+    + (sso.size ? ` To read ${[...sso].join(', ')}, give the connector SSO access on GitHub.` : '')
     + (next.some(l => !l.searches.length) ? ' A list with a complex search does not get new PRs here.' : '')
     + ' New PRs and new commits have no risk label until Claude refreshes the page.')
   db?.doc('state/list').set({ when, lists: next }).catch(() => note('The refreshed list could not be saved. It stays until you close the page.'))
