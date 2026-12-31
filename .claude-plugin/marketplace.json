@@ -1,0 +1,12 @@
+{
+  "name": "ryan953-skills",
+  "description": "Skills by ryan953",
+  "owner": { "name": "ryan953" },
+  "plugins": [
+    {
+      "name": "ryan953",
+      "source": "./",
+      "description": "Skills for working through GitHub PRs, reviewing diffs, frontend conventions, Seer autofix and wrapping up sessions."
+    }
+  ]
+}
