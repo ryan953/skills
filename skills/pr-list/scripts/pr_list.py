@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "pr-skills" / "searches.json"
@@ -41,6 +42,10 @@ VIEW_LINK = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/issues/views/[\w=
 
 class Problem(Exception):
     pass
+
+
+class GraphqlBlocked(Problem):
+    """This machine lets gh use the REST API only, as Claude's cloud sessions do."""
 
 
 def only_prs(query):
@@ -92,10 +97,12 @@ def parse_response(stdout, stderr):
         body = json.loads(text)
     except ValueError:
         raise Problem((stderr.strip().splitlines() or ["gh gave no answer"])[0]) from None
+    if re.search(r"GraphQL is not available", body.get("message") or "", re.I):
+        raise GraphqlBlocked(body["message"])
     errors = body.get("errors") or []
     search = (body.get("data") or {}).get("search")
     if not search:
-        raise Problem(errors[0]["message"] if errors else "GitHub gave no results")
+        raise Problem(errors[0]["message"] if errors else body.get("message") or "GitHub gave no results")
 
     blocked = [e for e in errors if (e.get("extensions") or {}).get("saml_failure")]
     warnings = [e["message"] for e in errors if e not in blocked]
@@ -118,9 +125,16 @@ def group_of(pr):
     return "approved" if pr["reviewDecision"] == "APPROVED" else "todo"
 
 
+def size_of(pr):
+    """Lines changed, or None when REST could not read the PR's repo."""
+    return None if pr["additions"] is None else pr["additions"] + pr["deletions"]
+
+
 def ci_of(pr):
     nodes = pr["commits"]["nodes"]
     rollup = nodes[0]["commit"]["statusCheckRollup"] if nodes else None
+    if rollup and rollup["state"] == "UNFINISHED":
+        return "CI runs or none"
     return CI.get(rollup["state"], "no CI") if rollup else "no CI"
 
 
@@ -130,7 +144,8 @@ def line(number, pr):
     author = pr["author"] or {"login": "ghost", "__typename": "User"}
     who = author["login"] + (" (bot)" if author["__typename"] == "Bot" else "")
     ref = f"{pr['repository']['nameWithOwner']}#{pr['number']}"
-    return f"{number}. [{ref}]({pr['url']}) {title} · +{pr['additions']} -{pr['deletions']} · {who} · {ci_of(pr)}"
+    size = "" if size_of(pr) is None else f"+{pr['additions']} -{pr['deletions']} · "
+    return f"{number}. [{ref}]({pr['url']}) {title} · {size}{who} · {ci_of(pr)}"
 
 
 def render(results):
@@ -143,7 +158,7 @@ def render(results):
         out.append(f"**{title}** ({total}{repeated})\n")
         out += [f"⚠️ {w}\n" for w in warnings]
         # Quick ones first: green CI, then the smallest change.
-        new.sort(key=lambda p: (ci_of(p) != "CI green", p["additions"] + p["deletions"]))
+        new.sort(key=lambda p: (ci_of(p) != "CI green", size_of(p) is None, size_of(p) or 0))
         for key, name in GROUPS:
             rows = [p for p in new if group_of(p) == key]
             if rows and name:
@@ -158,6 +173,74 @@ def render(results):
     return "\n".join(out).rstrip()
 
 
+def fetch_rest(api, query):
+    """The same answer as the GraphQL search, from REST: (total, PR nodes, warnings).
+
+    REST search says nothing about CI or approval, but can filter on them, so each
+    is one more search. All use one order, so a match in the first PAGE of the full
+    list is also in the first PAGE of the filtered one. Sizes and my reviews need
+    the PR itself, which a cloud session can read only in the repos attached to it.
+    """
+    def get(path, *fields):
+        done = api("-X", "GET", path, *[x for f in fields for x in ("-f", f)])
+        if done.returncode:
+            raise Problem((done.stderr.strip().splitlines() or ["gh gave no answer"])[0])
+        return json.loads(done.stdout)
+
+    def search(extra=""):
+        # is:pr is repeated because REST wants it outside the parentheses.
+        q = f"({query}) is:pr {extra}".strip()
+        return get("search/issues", f"q={q}", "advanced_search=true", "sort=created", "order=desc", f"per_page={PAGE}")
+
+    def can_read(repo):
+        return api(f"repos/{repo}", "--silent").returncode == 0
+
+    def details(repo, number):
+        path = f"repos/{repo}/pulls/{number}"
+        pull, reviews, page = get(path), [], 1
+        while True:
+            batch = get(f"{path}/reviews", "per_page=100", f"page={page}")
+            reviews += batch
+            if len(batch) < 100:
+                return pull, reviews
+            page += 1
+
+    with ThreadPoolExecutor(8) as pool:
+        found, green, red, approved = pool.map(search, ["", "status:success", "status:failure", "review:approved"])
+        green, red, approved = ({i["html_url"] for i in part["items"]} for part in (green, red, approved))
+        items = [(i["repository_url"].split("/repos/", 1)[1], i) for i in found["items"]]
+        repos = sorted({repo for repo, _ in items})
+        readable = {repo for repo, ok in zip(repos, pool.map(can_read, repos)) if ok}
+        me = get("user")["login"] if readable else None
+        jobs = {i["html_url"]: pool.submit(details, repo, i["number"]) for repo, i in items if repo in readable}
+
+    prs = []
+    for repo, item in items:
+        url = item["html_url"]
+        pull, reviews = jobs[url].result() if url in jobs else ({}, [])
+        mine = [r for r in reviews if (r["user"] or {}).get("login") == me]
+        state = "SUCCESS" if url in green else "FAILURE" if url in red else "UNFINISHED"
+        author = item["user"]
+        prs.append({
+            "number": item["number"], "title": item["title"], "url": url, "isDraft": bool(item.get("draft")),
+            "additions": pull.get("additions"), "deletions": pull.get("deletions"),
+            "headRefOid": (pull.get("head") or {}).get("sha"),
+            "reviewDecision": "APPROVED" if url in approved else None,
+            "repository": {"nameWithOwner": repo},
+            "author": author and {"__typename": author["type"], "login": author["login"].removesuffix("[bot]")},
+            "viewerLatestReview": mine and {"state": mine[-1]["state"], "commit": {"oid": mine[-1]["commit_id"]}},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": state}}}]},
+        })
+    warnings = []
+    hidden = [repo for repo in repos if repo not in readable]
+    if hidden:
+        warnings.append(f"No sizes, and no check for PRs you already reviewed, in {', '.join(hidden)}: "
+                        "this session can search there but not read. Attach the repo to get them.")
+    if found.get("incomplete_results"):
+        warnings.append("PRs can be missing: GitHub's search timed out.")
+    return found["total_count"], prs, warnings
+
+
 def fetch(query):
     # The desktop app can start without the login shell's PATH, which is where Homebrew puts gh.
     gh = shutil.which("gh", path=os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/local/bin")
@@ -168,7 +251,10 @@ def fetch(query):
         return subprocess.run([gh, "api", *args], capture_output=True, text=True)
 
     done = api("graphql", "-i", "-f", f"query={QUERY}", "-f", f"q={query}")
-    total, prs, warnings = parse_response(done.stdout, done.stderr)
+    try:
+        total, prs, warnings = parse_response(done.stdout, done.stderr)
+    except GraphqlBlocked:
+        total, prs, warnings = fetch_rest(api, query)
     if not prs and not warnings:
         # A search in a repo that gh cannot read is empty, with no error.
         for repo in re.findall(r"(?<!\S)repo:([\w.-]+/[\w.-]+)", query):

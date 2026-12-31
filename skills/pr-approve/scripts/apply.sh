@@ -34,6 +34,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
+# shellcheck source=rest.sh
+. "$HERE/rest.sh"
 
 FACT_ARGS=()
 BODY_FILE=""
@@ -88,7 +90,12 @@ else
         [ "$(comment_ok "$(cat "$TMP")")" = yes ] \
             || die "the comment has a bot command, @sentry mention, or issue-closing keyword; post it by hand."
     fi
-    run gh pr review "$PR_NUMBER" --repo "$REPO" --approve ${BODY_ARGS[0]+"${BODY_ARGS[@]}"}
+    if [ "$GH_API" = rest ]; then
+        run gh api -X POST "repos/$REPO/pulls/$PR_NUMBER/reviews" --silent -f event=APPROVE -f "commit_id=$HEAD_SHA" \
+            ${BODY_ARGS[0]+-F "body=@$TMP"}
+    else
+        run gh pr review "$PR_NUMBER" --repo "$REPO" --approve ${BODY_ARGS[0]+"${BODY_ARGS[@]}"}
+    fi
     APPROVED="$(did)"
 fi
 
@@ -96,11 +103,19 @@ READIED=no LABEL_ADDED=no
 if [ "$AUTHOR_CLASS" = bot ]; then
     # A draft cannot merge, and the approval is what vouches for it.
     if [ "$IS_DRAFT" = true ]; then
-        run gh pr ready "$PR_NUMBER" --repo "$REPO"
+        if [ "$GH_API" = rest ]; then
+            run gh api -X POST "repos/$REPO/pulls/$PR_NUMBER/ccr/ready_for_review" --silent
+        else
+            run gh pr ready "$PR_NUMBER" --repo "$REPO"
+        fi
         READIED="$(did)"
     fi
     if [ "$IS_SENTRY" = yes ] && [ "$HAS_TEST_LABEL" = no ]; then
-        run gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$TEST_LABEL"
+        if [ "$GH_API" = rest ]; then
+            run gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --silent -f "labels[]=$TEST_LABEL"
+        else
+            run gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$TEST_LABEL"
+        fi
         LABEL_ADDED="$(did)"
     fi
 fi
@@ -121,9 +136,20 @@ elif [ "$MERGE" != none ]; then
     # moment ago. `--auto` lets gh decide from the state after them: it merges at
     # once when nothing blocks, and otherwise waits for the requirements.
     [ "$AUTO_MERGE_ALLOWED" = true ] && CMD+=(--auto)
-    if [ "$DRY" = yes ]; then
+    if [ "$DRY" = yes ] && [ "$GH_API" = rest ]; then
+        printf 'would merge over REST, or turn on automerge if GitHub blocks the merge and the repo allows it\n' >&2
+        RESULT=would
+    elif [ "$DRY" = yes ]; then
         run "${CMD[@]}"
         RESULT=would
+    elif [ "$GH_API" = rest ]; then
+        ERR_FILE="$(mktemp)"
+        if RESULT="$(rest_merge "$REPO" "$PR_NUMBER" "$MERGE_METHOD" "$HEAD_SHA" "$AUTO_MERGE_ALLOWED" 2>"$ERR_FILE")"; then
+            :
+        else
+            RESULT=failed ERROR="$(cat "$ERR_FILE")"
+        fi
+        rm -f "$ERR_FILE"
     else
         OK=yes
         ERROR="$("${CMD[@]}" 2>&1 >/dev/null)" || OK=no
