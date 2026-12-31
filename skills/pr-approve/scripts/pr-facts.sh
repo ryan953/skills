@@ -174,6 +174,8 @@ emit MERGE_STATE        "$MERGE_STATE"
 emit MERGE_METHOD       "$MERGE_METHOD"
 emit AUTO_MERGE_ALLOWED "$AUTO_MERGE_ALLOWED"
 emit AUTO_MERGE_ON      "$AUTO_MERGE_ON"
+emit CI_STATE           "$CI_STATE"
+emit UNRESOLVED         "$UNRESOLVED"
 emit RECOMMEND          "$RECOMMEND"
 emit MERGE_OPTIONS      "$(merge_options "$RECOMMEND" "$MERGE_CHOICE")"
 emit SUMMARY            "$(summary "$CI_STATE" "$CI_PASS" "$CI_FAIL" "$CI_PENDING" "$CI_SKIPPING" \
