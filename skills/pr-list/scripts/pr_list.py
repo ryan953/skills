@@ -13,6 +13,7 @@ import subprocess
 import sys
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
 
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "pr-skills" / "searches.json"
@@ -148,29 +149,64 @@ def line(number, pr):
     return f"{number}. [{ref}]({pr['url']}) {title} · {size}{who} · {ci_of(pr)}"
 
 
-def render(results):
-    """[(title, total, prs, warnings)] -> Markdown. Numbers run through all lists, and each PR shows once."""
+def ordered(results):
+    """[(title, total, prs, warnings)] -> the same, with prs as [(number, group, pr)].
+
+    Numbers run through all lists, and each PR shows once.
+    """
     out, seen, number = [], set(), 0
     for title, total, prs, warnings in results:
         new = [p for p in prs if p["url"] not in seen]
         seen.update(p["url"] for p in new)
         repeated = f", {len(prs) - len(new)} already above" if len(new) < len(prs) else ""
-        out.append(f"**{title}** ({total}{repeated})\n")
-        out += [f"⚠️ {w}\n" for w in warnings]
         # Quick ones first: green CI, then the smallest change.
         new.sort(key=lambda p: (ci_of(p) != "CI green", size_of(p) is None, size_of(p) or 0))
-        for key, name in GROUPS:
-            rows = [p for p in new if group_of(p) == key]
-            if rows and name:
-                out.append(f"{name}:\n")
-            for pr in rows:
+        rows = []
+        for key, _ in GROUPS:
+            for pr in (p for p in new if group_of(p) == key):
                 number += 1
-                out.append(line(number, pr))
-            if rows:
-                out.append("")
-        if total > PAGE:
-            out.append(f"Only the first {PAGE} of {total} are here. Use a narrower search.\n")
+                rows.append((number, key, pr))
+        more = [f"Only the first {PAGE} of {total} are here. Use a narrower search."] if total > PAGE else []
+        out.append((title, f"{total}{repeated}", rows, warnings, more))
+    return out
+
+
+def render(lists):
+    out = []
+    for title, count, rows, warnings, more in lists:
+        out.append(f"**{title}** ({count})\n")
+        out += [f"⚠️ {w}\n" for w in warnings]
+        for key, name in GROUPS:
+            lines = [line(number, pr) for number, group, pr in rows if group == key]
+            if lines and name:
+                out.append(f"{name}:\n")
+            if lines:
+                out += [*lines, ""]
+        out += [f"{m}\n" for m in more]
     return "\n".join(out).rstrip()
+
+
+def html_page(lists, when):
+    """One self-contained HTML page of the same lists, with the same numbers."""
+    def row(number, group, pr):
+        author = pr["author"] or {"login": "ghost", "__typename": "User"}
+        return {
+            "n": number, "group": group, "url": pr["url"], "title": pr["title"], "add": pr["additions"], "del": pr["deletions"],
+            "ref": f"{pr['repository']['nameWithOwner']}#{pr['number']}", "head": pr["headRefOid"],
+            "who": author["login"], "bot": author["__typename"] == "Bot", "ci": ci_of(pr),
+        }
+
+    data = {
+        "when": when,
+        "groups": dict(GROUPS),
+        # The page shows plain text, so a warning's Markdown link becomes its bare text.
+        "lists": [{"title": title, "count": count, "rows": [row(*r) for r in rows],
+                   "notes": [re.sub(r"\s*\[([^\]]*)\]\([^)]*\)", "", n) for n in warnings + more]}
+                  for title, count, rows, warnings, more in lists],
+    }
+    # PR titles are other people's text: "<" must not be able to end the script element.
+    text = json.dumps(data).replace("<", "\\u003c")
+    return (Path(__file__).parent / "page.html").read_text().replace("__DATA__", text)
 
 
 def fetch_rest(api, query):
@@ -269,8 +305,16 @@ def main(argv):
     command, args = (argv[0], argv[1:]) if argv else ("list", [])
     saved = load()
     if command == "list":
+        target = None
+        if args and args[0] == "--page":
+            if len(args) < 2:
+                raise Problem("--page needs a file to write")
+            target, args = args[1], args[2:]
         searches = [resolve(a, saved) for a in args or ["me", "teams"]]
-        print(render([(title, *fetch(query)) for title, query in searches]))
+        lists = ordered([(title, *fetch(query)) for title, query in searches])
+        if target:
+            Path(target).write_text(html_page(lists, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        print(render(lists))
     elif command == "add" and len(args) in (1, 2):
         if len(args) == 2:
             name, query = args[0], only_prs(args[1])
@@ -293,7 +337,7 @@ def main(argv):
     elif command == "searches":
         print("\n".join(f"{n}: {q}" for n, q in sorted(saved.items())) or "No saved searches.")
     else:
-        raise Problem("Usage: pr_list.py list [name|search]... | add <name> <search> | add <view link> | remove <name> | searches")
+        raise Problem("Usage: pr_list.py list [--page <file>] [name|search]... | add <name> <search> | add <view link> | remove <name> | searches")
 
 
 if __name__ == "__main__":

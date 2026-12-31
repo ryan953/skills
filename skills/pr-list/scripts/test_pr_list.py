@@ -27,6 +27,10 @@ def response(nodes, errors=None, headers="HTTP/2.0 200 OK"):
     return f"{headers}\r\n\r\n{json.dumps(body)}"
 
 
+def render(results):
+    return pr_list.render(pr_list.ordered(results))
+
+
 class Parse(unittest.TestCase):
     def test_blocked_prs_become_a_warning_with_the_link_that_fixes_it(self):
         saml = {"message": "no", "extensions": {"saml_failure": True}}
@@ -112,14 +116,14 @@ class Rest(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def test_a_blocked_graphql_gives_the_same_list_from_rest(self):
-        text = pr_list.render([("A", *pr_list.fetch("a OR b"))])
+        text = render([("A", *pr_list.fetch("a OR b"))])
         self.assertIn("1. [o/r#1](https://github.com/o/r/pull/1) PR 1 · +5 -2 · junior (bot) · CI green", text)
         self.assertIn("Already approved:\n\n3. [o/r#2]", text)
         self.assertIn("Reviewed by you:\n\n4. [o/r#3](https://github.com/o/r/pull/3) PR 3 · +5 -2 · junior (bot) · CI runs or none", text)
 
     def test_an_unreadable_repo_keeps_its_prs_and_says_what_is_missing(self):
         _, prs, warnings = pr_list.fetch("a OR b")
-        text = pr_list.render([("A", 4, prs, warnings)])
+        text = render([("A", 4, prs, warnings)])
         self.assertIn("o/closed#4](https://github.com/o/closed/pull/4) PR 4 · junior (bot) · CI green", text)
         self.assertIn("in o/closed:", text)
 
@@ -134,7 +138,7 @@ class Rest(unittest.TestCase):
 
 class Render(unittest.TestCase):
     def test_numbers_run_through_the_lists_and_repeats_are_dropped(self):
-        text = pr_list.render([("A", 2, [pr(1), pr(2)], []), ("B", 2, [pr(2), pr(3)], [])])
+        text = render([("A", 2, [pr(1), pr(2)], []), ("B", 2, [pr(2), pr(3)], [])])
         self.assertIn("1. [o/r#1]", text)
         self.assertIn("3. [o/r#3]", text)
         self.assertEqual(text.count("pull/2)"), 1)
@@ -144,7 +148,7 @@ class Render(unittest.TestCase):
         failing = {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}
         seen = {"state": "COMMENTED", "commit": {"oid": "head"}}
         old = {"state": "APPROVED", "commit": {"oid": "older"}}
-        text = pr_list.render([("A", 6, [
+        text = render([("A", 6, [
             pr(1, viewerLatestReview=seen), pr(2, isDraft=True), pr(3, commits=failing), pr(4, additions=90),
             pr(5, viewerLatestReview=old), pr(6, reviewDecision="APPROVED"),
         ], [])])
@@ -152,8 +156,33 @@ class Render(unittest.TestCase):
         self.assertEqual(order, sorted(order))
 
     def test_a_title_cannot_add_markup(self):
-        text = pr_list.render([("A", 1, [pr(1, title="x](https://evil) @ann\n2. `y`")], [])])
+        text = render([("A", 1, [pr(1, title="x](https://evil) @ann\n2. `y`")], [])])
         self.assertIn(r"x\](https://evil) \@ann 2. \`y\`", text)
+
+
+class Page(unittest.TestCase):
+    def data(self, results):
+        html = pr_list.html_page(pr_list.ordered(results), "2026-01-02T03:04:05+00:00")
+        self.assertNotIn("__DATA__", html)
+        return html, json.loads(html.split('<script type="application/json" id="data">')[1].split("</script>")[0])
+
+    def test_numbers_match_the_chat(self):
+        results = [("A", 2, [pr(1, additions=50), pr(2)], []), ("B", 2, [pr(2), pr(3)], [])]
+        _, data = self.data(results)
+        rows = [r for part in data["lists"] for r in part["rows"]]
+        self.assertEqual([(r["n"], r["ref"]) for r in rows], [(1, "o/r#2"), (2, "o/r#1"), (3, "o/r#3")])
+        for r in rows:
+            self.assertIn(f"{r['n']}. [{r['ref']}]", render(results))
+
+    def test_a_title_cannot_end_the_script(self):
+        title = "</script><script>alert(1)</script>"
+        html, data = self.data([("A", 1, [pr(1, title=title)], [])])
+        self.assertNotIn("alert(1)</script>", html)
+        self.assertEqual(data["lists"][0]["rows"][0]["title"], title)
+
+    def test_notes_are_plain_text(self):
+        _, data = self.data([("A", 0, [], ["PRs are hidden. [Give gh access](https://github.com/x?token=1)"])])
+        self.assertEqual(data["lists"][0]["notes"], ["PRs are hidden."])
 
 
 class Searches(unittest.TestCase):
