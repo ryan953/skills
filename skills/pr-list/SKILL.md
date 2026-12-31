@@ -37,7 +37,11 @@ private; never share it. For a refresh, find the artifact with that title and pu
 new version of it, so that the link stays the same. If you cannot publish here, send me
 the file.
 
-Reply with the link, then the list. The page is a copy from that moment, and does not
+The first time, also declare the `db` capability for the artifact, as `{"db": {}}`. A
+refresh keeps the declaration and the saved data. The page then keeps my "Done" marks in
+`done`, and shows the review results that `pr-review` writes in `reviews`.
+
+Reply with the link, then the list. The list is a copy from that moment, and does not
 update itself.
 
 ## Notes
