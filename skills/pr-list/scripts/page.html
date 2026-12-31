@@ -218,10 +218,13 @@ function item(r) {
     r.add == null ? '' : ` · +${r.add}\u00a0−${r.del}`)
   const ci = { 'CI green': 'good', 'CI runs': 'wait', 'CI fails': 'bad' }[r.ci] ?? 'none'
   const state = make('div', { className: 'state' }, make('span', { className: 'tag ' + ci }, r.ci))
-  if (r.risk) state.append(make('span', { className: 'tag risk ' + (r.risk.startsWith('high') ? 'bad' : r.risk.startsWith('low') ? 'good' : '') }, r.risk))
+  // Heimdall's reason can be a long sentence, which beside the title would leave the title no room.
+  const long = r.risk.length > 40
+  if (r.risk) state.append(make('span', { className: 'tag risk ' + (r.risk.startsWith('high') ? 'bad' : r.risk.startsWith('low') ? 'good' : '') }, long ? r.risk.split(':')[0] : r.risk))
+  const why = long ? [make('p', { className: 'soft' }, r.risk.slice(r.risk.indexOf(':') + 1).trim())] : []
   const mark = button('done ' + r.url, 'Done', () => setDone(r, !isDone(r)), { ariaPressed: String(isDone(r)), ariaLabel: r.ref + ' is done' })
   return make('li', { className: isDone(r) ? 'done' : '' }, make('label', {}, box), make('span', { className: r.n === 'new' ? 'n new' : 'n' }, r.n),
-    make('div', {}, make('div', { className: 'what' }, make('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.title }), info), ...result(r)), state, mark)
+    make('div', {}, make('div', { className: 'what' }, make('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.title }), info, ...why), ...result(r)), state, mark)
 }
 
 // Three or more bot PRs in one repo share a row that opens. The numbers stay as in the chat.
