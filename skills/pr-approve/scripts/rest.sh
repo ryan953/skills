@@ -97,7 +97,7 @@ rest_facts() {
     me="$(gh api user --jq '{login, name}')" || return 1
     repo_json="$(gh api "repos/$repo" --jq '{full_name, allow_auto_merge, allow_squash_merge, allow_merge_commit, allow_rebase_merge}')" || return 1
     pull="$(gh api "repos/$repo/pulls/$number")" || return 1
-    reviews="$(rest_list "repos/$repo/pulls/$number/reviews" 'map({login: .user.login, state})')" || return 1
+    reviews="$(rest_list "repos/$repo/pulls/$number/reviews" 'map({login: .user.login, type: .user.type, state})')" || return 1
     commits="$(rest_commits "$repo" "$number" "$me")" || return 1
     threads="$(rest_threads "$repo" "$number")" || return 1
     printf '%s\n' "$me" "$repo_json" "$pull" "$reviews" "$commits" "$threads" | jq -cs '
@@ -118,7 +118,7 @@ rest_facts() {
                 autoMergeRequest: $pull.auto_merge,
                 latestOpinionatedReviews: {nodes: ($reviews
                     | map(select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))
-                    | group_by(.login) | map({author: {login: .[-1].login}, state: .[-1].state}))},
+                    | group_by(.login) | map({author: {__typename: (.[-1].type // "User"), login: .[-1].login}, state: .[-1].state}))},
                 commits: {nodes: $commits},
                 reviewThreads: {nodes: $threads}
             }}}}'
