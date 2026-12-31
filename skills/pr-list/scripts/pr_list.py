@@ -26,6 +26,7 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "p
 PAGE = 50
 HEIMDALL = 6048640  # The GitHub app ID of sentry-heimdall.
 MOST_TYPES = 10  # Files to compile for one PR. More would make the list slow.
+BAD = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
 RANK = {"low": 0, "normal": 1, "high": 2}
 OPEN = "is:pr is:open archived:false"
 BUILT_IN = {
@@ -176,8 +177,27 @@ def risk_facts(pr):
     return {"head": {"sha": pr["headRefOid"]}, "base": {"sha": pr["baseRefOid"]}, "changed_files": pr["changedFiles"]}, files, checks
 
 
+def other_ci(repo, head):
+    """The CI state of a commit without Heimdall, whose failure the list shows as "high risk"."""
+    runs, page = [], 1
+    while True:
+        part = risk.api(f"repos/{repo}/commits/{head}/check-runs?per_page=100&page={page}")
+        runs += part["check_runs"]
+        if not part["check_runs"] or len(runs) >= part["total_count"]:
+            break
+        page += 1
+    runs = [r for r in runs if (r.get("app") or {}).get("slug") != "sentry-heimdall"]
+    states = {s["state"] for s in risk.api(f"repos/{repo}/commits/{head}/status?per_page=100")["statuses"]}
+    if states & {"failure", "error"} or any(r["conclusion"] in BAD for r in runs):
+        return "FAILURE"
+    return "PENDING" if "pending" in states or any(r["status"] != "completed" for r in runs) else "SUCCESS"
+
+
 def add_risk(prs):
-    """Sets pr["risk"] to (level, why), or None when the PR's files could not be read."""
+    """Sets pr["risk"] to (level, why), or None when the PR's files could not be read.
+
+    Where Heimdall says "high", its own failed check no longer counts as failed CI.
+    """
     def rate(pr):
         repo = pr["repository"]["nameWithOwner"]
         if "changedFiles" in pr:
@@ -191,6 +211,11 @@ def add_risk(prs):
             return None
         pull, files, checks = facts
         level, label, said = risk.rate(repo, files, pull["changed_files"], checks, *risk.check_types(repo, pull, files, MOST_TYPES))
+        if level == "high" and ci_of(pr) == "CI fails":
+            try:
+                pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"] = other_ci(repo, pull["head"]["sha"])
+            except risk.Problem:
+                pass  # Then it stays "CI fails", which is what GitHub shows.
         return level, said if level == "high" else label
 
     with ThreadPoolExecutor(4) as pool:
