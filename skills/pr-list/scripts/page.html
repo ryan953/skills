@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PR list</title>
+<meta name="claude:search" content="A numbered list of open GitHub pull requests with links to GitHub. A person filters it by CI state and author, ticks the ones that are done, and selects some to copy a request for Claude. Also a PR queue, review queue or pull request dashboard.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--soft:light-dark(#595959,#a8a8a8);--line:light-dark(#dcdcdc,#303030);--field:light-dark(#b8f5d0,#123524);--bad:light-dark(#b3261e,#ff9a90)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+header,main,footer{padding-inline:max(16px,calc((100% - 1100px)/2))}
+header{background:var(--field);padding-block:32px 20px}
+h1,h2,.n{font-family:system-ui,sans-serif;font-weight:700;line-height:1.05}
+h1{font-size:clamp(32px,7vw,48px);margin:0}h2{font-size:26px;margin:36px 0 4px}h3{font-size:16px;margin:20px 0 0}
+p{margin:6px 0}.soft{color:var(--soft);font-size:14px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+button{font:600 15px system-ui,sans-serif;min-height:44px;padding:0 16px;border:1.5px solid var(--ink);border-radius:22px;background:none;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:44px 40px minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+li.done .what{opacity:.45;text-decoration:line-through}
+.n{font-size:22px}
+label{display:grid;place-items:center;width:44px;height:44px;cursor:pointer}
+input{width:20px;height:20px;accent-color:var(--ink)}
+.what a{color:inherit;font-weight:600;text-underline-offset:3px;overflow-wrap:anywhere}
+.bad{color:var(--bad);font-weight:600}
+li button{border-color:var(--line)}
+#bar{position:sticky;bottom:0;background:var(--ink);color:var(--bg);display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px max(16px,calc((100% - 1100px)/2))}
+#bar[hidden]{display:none}#bar button{border-color:var(--bg)}#bar span{margin-inline-end:auto}
+footer{padding-block:28px 40px}
+@media(max-width:600px){li{grid-template-columns:44px 32px minmax(0,1fr)}li button{grid-column:3;justify-self:start}}
+</style>
+</head>
+<body>
+<header>
+<h1>PR list</h1>
+<p id="when"></p>
+<div class="filters" id="filters" role="group" aria-label="Filter the list"></div>
+</header>
+<main id="lists"></main>
+<div id="bar" hidden><span id="picked" role="status"></span></div>
+<footer class="soft">The numbers match the list in the chat from the same time. To update this page, ask Claude to refresh it.</footer>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+{
+const data = JSON.parse(document.getElementById('data').textContent)
+const rows = data.lists.flatMap(l => l.rows)
+const $ = id => document.getElementById(id)
+const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
+
+// A PR that got new commits is no longer done, so the key holds its head commit.
+const KEY = 'pr-list-done', id = r => r.url + '@' + r.head
+let done = new Set()
+try { done = new Set(JSON.parse(localStorage.getItem(KEY)) || []) } catch {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify([...done].filter(k => rows.some(r => id(r) === k)))) } catch {} }
+
+const FILTERS = [
+  ['All', () => true], ['CI green', r => r.ci === 'CI green'], ['CI fails', r => r.ci === 'CI fails'],
+  ['From people', r => !r.bot], ['From bots', r => r.bot], ['Not done', r => !done.has(id(r))],
+]
+let filter = 0
+const picked = new Set()
+
+function item(r) {
+  const box = make('input', { type: 'checkbox', checked: picked.has(r.url), ariaLabel: 'Select ' + r.ref })
+  box.onchange = () => { picked[box.checked ? 'add' : 'delete'](r.url); bar() }
+  const size = r.add == null ? '' : ` · +${r.add} -${r.del}`
+  const info = make('p', { className: 'soft' }, `${r.ref}${size} · ${r.who}${r.bot ? ' (bot)' : ''} · `,
+    make('span', { className: r.ci === 'CI fails' ? 'bad' : '' }, r.ci))
+  const isDone = done.has(id(r))
+  const mark = make('button', { type: 'button', textContent: 'Done', ariaPressed: String(isDone), ariaLabel: r.ref + ' is done' })
+  mark.onclick = () => { done[isDone ? 'delete' : 'add'](id(r)); save(); draw(); document.querySelector(`[data-url="${CSS.escape(r.url)}"] button`)?.focus() }
+  const li = make('li', { className: isDone ? 'done' : '' }, make('label', {}, box), make('span', { className: 'n' }, r.n),
+    make('div', { className: 'what' }, make('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.title }), info), mark)
+  li.dataset.url = r.url
+  return li
+}
+
+function draw() {
+  $('filters').replaceChildren(...FILTERS.map(([name, test], i) => {
+    const b = make('button', { type: 'button', textContent: `${name} ${rows.filter(test).length}`, ariaPressed: String(i === filter) })
+    b.onclick = () => { filter = i; draw(); $('filters').children[i].focus() }
+    return b
+  }))
+  $('lists').replaceChildren(...data.lists.map(l => {
+    const shown = l.rows.filter(FILTERS[filter][1])
+    const part = make('section', {}, make('h2', {}, `${l.title} (${l.count})`), ...l.notes.map(n => make('p', { className: 'bad' }, n)))
+    for (const [key, name] of Object.entries(data.groups)) {
+      const some = shown.filter(r => r.group === key)
+      if (some.length && name) part.append(make('h3', {}, name))
+      if (some.length) part.append(make('ol', {}, ...some.map(item)))
+    }
+    if (!shown.length) part.append(make('p', { className: 'soft' }, l.rows.length ? 'No PRs match this filter.' : 'Nothing here.'))
+    return part
+  }))
+}
+
+// The copied text holds links and not numbers, because the chat can have a newer list by then.
+function bar() {
+  $('bar').hidden = !picked.size
+  $('picked').textContent = `${picked.size} selected. Copy for Claude:`
+}
+for (const ask of ['Quick check', 'Deep review', 'Open', 'Approve', 'Merge']) {
+  const b = make('button', { type: 'button', textContent: ask })
+  b.onclick = async () => {
+    const text = `${ask}:\n` + rows.filter(r => picked.has(r.url)).map(r => r.url).join('\n')
+    try { await navigator.clipboard.writeText(text); $('picked').textContent = `Copied "${ask}". Paste it in the chat.` }
+    catch { $('picked').textContent = 'The browser did not allow the copy.' }
+  }
+  $('bar').append(b)
+}
+
+$('when').textContent = `${rows.length} PRs, as of ${new Date(data.when).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
+draw()
+}
+</script>
+</body>
+</html>
