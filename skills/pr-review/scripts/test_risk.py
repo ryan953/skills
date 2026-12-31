@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -57,6 +58,54 @@ class Files(unittest.TestCase):
     def test_missing_files_are_not_low(self):
         self.assertEqual(self.level(files("a.md"), total=2), "Risk: normal · only 1 of 2 files could be read")
         self.assertEqual(self.level([]), "Risk: normal · no files")
+
+
+class Types(unittest.TestCase):
+    def test_types_only_is_low(self):
+        changed = files("a.tsx", "tests/b.spec.tsx")
+        self.assertEqual(risk.assess("o/r", changed, 2, [], True), "Risk: low · tests, types or comments")
+        self.assertEqual(risk.assess("o/r", changed, 2, [], False, "no npx"), "Risk: normal · JS/TS/CSS, tests (no npx)")
+
+    def test_high_still_wins(self):
+        self.assertIn("Risk: high", risk.assess("o/r", files("a.ts"), 1, [check("high", "High impact")], True))
+
+    def test_only_compiles_when_it_can_change_the_answer(self):
+        names = lambda changed: [f["filename"] for f in risk.to_compile(changed)]
+        self.assertEqual(names(files("a.ts", "b.md")), ["a.ts"])
+        self.assertEqual(names(files("a.ts", "b.py")), [])
+        self.assertEqual(names(files("a.ts", "b.css")), [])
+        self.assertEqual(names(files("a.ts", status="renamed")), [])
+
+
+@unittest.skipUnless(shutil.which("npx"), "needs npx")
+class Compile(unittest.TestCase):
+    def same(self, before, after, path="a.tsx"):
+        return risk.same_output([(path, before.encode(), after.encode())])
+
+    def test_types_and_comments(self):
+        for before, after in [
+            ("type P = {r: React.MutableRefObject<boolean>};", "type P = {r: React.RefObject<boolean>};"),
+            ("export const f = (a) => a;", "// why\nexport const f = (a: string): string => a;"),
+            ("const a = b as any;\nuse(a);", "const a = b satisfies X;\nuse(a);"),
+            ("const a = <A b={c} />;use(a)", "const a = <A b={c!} />;use(a)"),
+            ("import {A} from './a';let x: A;use(x)", "import type {A} from './a';let x: A;use(x)"),
+            ("", "export interface A {b: string}"),
+        ]:
+            self.assertTrue(self.same(before, after), after)
+
+    def test_code(self):
+        for before, after in [
+            ("use({a: b})", "use({a: c})"),
+            ("const a = <A>one</A>;use(a)", "const a = <A>two</A>;use(a)"),
+            ("enum A {B = 1}use(A)", "enum A {B = 2}use(A)"),
+            ("use('a // b')", "use('a // c')"),
+            ("", "export const a = 1;"),
+        ]:
+            self.assertFalse(self.same(before, after), after)
+
+    def test_broken_code_is_not_called_safe(self):
+        with self.assertRaises(risk.Problem):
+            self.same("let a", "let let let")
 
 
 class Heimdall(unittest.TestCase):

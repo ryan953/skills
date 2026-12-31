@@ -34,7 +34,8 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/risk.py" <link>
 It reads the file types, and the "Heimdall PR risk" check where a repo has it. If I ask
 only for the risk, run this and no review.
 
-- `low`: only docs, tests or type declarations change. `high`: Heimdall says so.
+- `low`: only docs, tests, or TypeScript types and comments change. The script compiles the
+  `.ts` and `.tsx` files to check that. `high`: Heimdall says so.
 - An important finding counts more than a low risk. Never use the risk to skip the review.
 - If the script fails, write "Risk: unknown" and the error. Do not guess the risk.
 
