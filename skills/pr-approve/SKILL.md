@@ -1,6 +1,6 @@
 ---
 name: pr-approve
-description: 'Approve a GitHub PR with my comment; for bot PRs, also add the getsentry tests label and offer merge or automerge. Use for "approve this PR", "approve #N", "LGTM this PR", or "approve and merge".'
+description: 'Approve a GitHub PR with my comment; for bot PRs, also add the getsentry tests label and offer merge or automerge. Use for "approve this PR", "approve #N", "LGTM this PR", or "approve and merge". Call it with the full PR link, also when I name a row of a pr-list.'
 argument-hint: '[pr number | owner/name#N | URL]'
 allowed-tools: Bash, AskUserQuestion
 ---
@@ -83,6 +83,7 @@ label (`LABEL_ADDED`), merge (`RESULT`), then `PR_URL`.
 |--------|----------------|-------|
 | `scripts/pr-facts.sh` | no | author class, approval, CI, threads, `NEXT`, `RECOMMEND` |
 | `scripts/apply.sh` | yes | `--dry-run` prints the gh commands instead; never uses `--admin` |
+| `scripts/merge.sh` | yes | the merge itself, shared with `pr-merge` |
 | `scripts/lib.test.sh` | no | tests for the decision functions in `scripts/lib.sh` |
 | `scripts/rest.test.sh` | no | tests for `scripts/rest.sh`, with a fake `gh` |
 
