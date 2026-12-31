@@ -242,7 +242,18 @@ def render(lists):
     return "\n".join(out).rstrip()
 
 
-def html_page(lists, when):
+def simple_searches(query):
+    """The searches that together give this one, without parentheses or OR, or [] if there is no such split.
+
+    The page searches through GitHub's MCP server, whose search does not know either.
+    """
+    group = re.fullmatch(r"\(([^()]+)\)([^()]*)", query)
+    if group and not re.search(r"\bOR\b", group[2]):
+        return [part.strip() + group[2] for part in re.split(r"\bOR\b", group[1])]
+    return [] if re.search(r"[()]|\bOR\b", query) else [query]
+
+
+def html_page(lists, when, queries):
     """One self-contained HTML page of the same lists, with the same numbers."""
     def row(number, group, pr):
         author = pr["author"] or {"login": "ghost", "__typename": "User"}
@@ -257,9 +268,9 @@ def html_page(lists, when):
         "when": when,
         "groups": dict(GROUPS),
         # The page shows plain text, so a warning's Markdown link becomes its bare text.
-        "lists": [{"title": title, "count": count, "rows": [row(*r) for r in rows],
+        "lists": [{"title": title, "count": count, "searches": simple_searches(query), "rows": [row(*r) for r in rows],
                    "notes": [re.sub(r"\s*\[([^\]]*)\]\([^)]*\)", "", n) for n in warnings + more]}
-                  for title, count, rows, warnings, more in lists],
+                  for (title, count, rows, warnings, more), query in zip(lists, queries)],
     }
     # PR titles are other people's text: "<" must not be able to end the script element.
     text = json.dumps(data).replace("<", "\\u003c")
@@ -378,7 +389,7 @@ def main(argv):
         add_risk(list(found.values()))
         lists = ordered(results)
         if target:
-            Path(target).write_text(html_page(lists, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+            Path(target).write_text(html_page(lists, datetime.now(timezone.utc).isoformat(timespec="seconds"), [query for _, query in searches]))
         print(render(lists))
     elif command == "add" and len(args) in (1, 2):
         if len(args) == 2:

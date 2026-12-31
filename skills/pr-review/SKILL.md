@@ -1,6 +1,6 @@
 ---
 name: pr-review
-description: Review a GitHub PR by link or list number with the built-in code review - a quick check by default, or a deep review with frontend conventions - or send it to Junior. Also rates how risky the PR is to merge. Reports in the chat and posts nothing on the PR. Use for "quick check 1 and 2", "review PR 3", "look at this PR", "deep review of this PR", "how risky is PR 3", or "ask Junior to review 3". For local changes, use code-review.
+description: Review a GitHub PR by link or list number with the built-in code review - a quick check by default, or a deep review with frontend conventions - or send it to Junior. Also rates how risky the PR is to merge. Reports in the chat and on my PR list page, and posts nothing on the PR. Use for "quick check 1 and 2", "review PR 3", "look at this PR", "deep review of this PR", "how risky is PR 3", or "ask Junior to review 3". For local changes, use code-review.
 argument-hint: '<pr link, owner/name#N or list number>... [quick | deep | junior]'
 allowed-tools: Bash(python3 *pr-review/scripts/risk.py*)
 ---
@@ -71,6 +71,24 @@ client. For each PR:
 - For quick, add no other text. It does not check style or tests, so do not call a PR safe to merge,
   not even one with low risk.
 - Leave out the built-in review's tip line.
+
+## On my PR page
+
+If I have an artifact with the title "PR list" (see `pr-list`), also save each result in
+its database after you report it, so that the page shows it. Look for the artifact once in
+a chat. If there is none, or this session cannot write to it, skip this and say nothing.
+
+Write the document `reviews/<owner>.<name>.<N>`, and replace the one that is there:
+
+```json
+{"head": "<full head commit>", "level": "Quick", "findings": 2, "important": 1, "summary": "<the worst finding, one sentence>"}
+```
+
+- `head` is the commit that you reviewed. The page marks a result of an older commit.
+- `level` is Quick, Deep or Junior. With no findings, `summary` is empty.
+- If the diff could not be read, write nothing: the page would show "no problems found".
+
+## After the report
 
 Post on the PR, change code or approve only when I ask for it next. Before you post
 comments, show me their text and wait for my yes.

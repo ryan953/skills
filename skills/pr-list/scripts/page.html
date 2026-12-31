@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PR list</title>
-<meta name="claude:search" content="A numbered list of open GitHub pull requests with links to GitHub. A person filters it by CI state, risk and author, ticks the ones that are done, and selects some to copy a request for Claude. Also a PR queue, review queue or pull request dashboard.">
+<meta name="claude:search" content="A numbered list of open GitHub pull requests with links to GitHub. A person filters it by CI state, risk and author, ticks the ones that are done, reads the result of each review, and selects some to copy a request for Claude. PRs from bots are grouped by repository. Also a PR queue, review queue or pull request dashboard.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--soft:light-dark(#595959,#a8a8a8);--line:light-dark(#dcdcdc,#303030);--field:light-dark(#b8f5d0,#123524);--bad:light-dark(#b3261e,#ff9a90)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -22,12 +22,21 @@ button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 ol{list-style:none;margin:0;padding:0}
 li{display:grid;grid-template-columns:44px 40px minmax(0,1fr) auto;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 li.done .what{opacity:.45;text-decoration:line-through}
-.n{font-size:22px}
+.n{font-size:22px}.n.new{font-size:14px}
+[hidden]{display:none!important}button:disabled{opacity:.5;cursor:default}
 label{display:grid;place-items:center;width:44px;height:44px;cursor:pointer}
 input{width:20px;height:20px;accent-color:var(--ink)}
 .what a{color:inherit;font-weight:600;text-underline-offset:3px;overflow-wrap:anywhere}
 .bad{color:var(--bad);font-weight:600}
-li button{border-color:var(--line)}
+li button,summary button{border-color:var(--line)}
+details{border-bottom:1px solid var(--line)}
+summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:60px;padding:8px 0 8px 12px;cursor:pointer;font-weight:600}
+summary::before{content:"";width:10px;height:10px;border:solid;border-width:0 2px 2px 0;transform:rotate(-45deg);margin-inline-end:10px}
+details[open]>summary::before{transform:rotate(45deg)}
+summary button{margin-inline-start:auto}
+details li:last-child{border-bottom:0}
+.result{margin:6px 0 0;padding:6px 10px;background:var(--field);border-radius:6px;font-size:14px;overflow-wrap:anywhere}
+.result.plain{background:none;border:1px solid var(--line)}
 #bar{position:sticky;bottom:0;background:var(--ink);color:var(--bg);display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px max(16px,calc((100% - 1100px)/2))}
 #bar[hidden]{display:none}#bar button{border-color:var(--bg)}#bar span{margin-inline-end:auto}
 footer{padding-block:28px 40px}
@@ -38,84 +47,324 @@ footer{padding-block:28px 40px}
 <header>
 <h1>PR list</h1>
 <p id="when"></p>
+<div class="filters"><button type="button" id="refresh" hidden>Refresh</button>
+<button type="button" id="ask">Copy a refresh request</button></div>
+<p id="fresh" role="status"></p>
+<p id="note" role="status"></p>
 <div class="filters" id="filters" role="group" aria-label="Filter the list"></div>
 </header>
 <main id="lists"></main>
 <div id="bar" hidden><span id="picked" role="status"></span></div>
-<footer class="soft">The numbers match the list in the chat from the same time. To update this page, ask Claude to refresh it.</footer>
+<footer class="soft">The numbers match the list in the chat from the same time. A PR marked "new" came with a refresh on this page.</footer>
 <script type="application/json" id="data">__DATA__</script>
 <script>
 {
 const data = JSON.parse(document.getElementById('data').textContent)
-const rows = data.lists.flatMap(l => l.rows)
+let rows = data.lists.flatMap(l => l.rows)
 const $ = id => document.getElementById(id)
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
 
-// A PR that got new commits is no longer done, so the key holds its head commit.
-const KEY = 'pr-list-done', id = r => r.url + '@' + r.head
-let done = new Set()
-try { done = new Set(JSON.parse(localStorage.getItem(KEY)) || []) } catch {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify([...done].filter(k => rows.some(r => id(r) === k)))) } catch {} }
+// GitHub owners have no dots, so this is one ID per PR, and it is a valid document ID.
+const id = r => r.ref.replace('/', '.').replace('#', '.')
+
+// "Done" marks and review results live in the page's database, so that they are on every
+// device and Claude can write results. Without it, marks stay in this browser.
+const KEY = 'pr-list-done'
+let db = null, reviews = {}, done = {}
+try { for (const k of JSON.parse(localStorage.getItem(KEY)) || []) for (const r of rows) if (k === r.url + '@' + r.head) done[id(r)] = r.head } catch {}
+
+// New commits on a PR make its mark and its review out of date, so both hold the head commit.
+const isDone = r => id(r) in done && done[id(r)] === r.head
+const review = r => reviews[id(r)]
+
+async function setDone(r, on) {
+  const before = done[id(r)]
+  if (on) done[id(r)] = r.head; else delete done[id(r)]
+  draw()
+  if (!db) {
+    try { localStorage.setItem(KEY, JSON.stringify(rows.filter(isDone).map(r => r.url + '@' + r.head))) } catch {}
+    return
+  }
+  try { const doc = db.doc('done/' + id(r)); await (on ? doc.set({ head: r.head }) : doc.delete()) }
+  catch { if (before === undefined) delete done[id(r)]; else done[id(r)] = before; note('A "Done" mark could not be saved.'); draw() }
+}
+
+async function connect() {
+  db = await window.claude?.use?.('db').catch(() => null) ?? null
+  if (!db) return
+  const lost = () => { db = null; note('Review results and "Done" marks can be out of date. Open the page again to load them.') }
+  const late = setTimeout(() => note('Review results are not loaded yet.'), 10000)
+  db.collection('reviews').limit(1000).onSnapshot(snap => {
+    if (!snap.metadata.fromCache) { clearTimeout(late); note('') }
+    reviews = Object.fromEntries(snap.docs.map(d => [d.id, d.data()]))
+    draw()
+  }, () => { clearTimeout(late); lost() })
+  // A refresh on this or another device is newer than the file, until Claude makes a new file.
+  db.doc('state/list').get().then(snap => {
+    const saved = snap.data()
+    if (saved && new Date(saved.when) > new Date(data.when)) show(saved.lists, saved.when)
+  }).catch(() => {})
+  let moved = false
+  db.collection('done').limit(1000).onSnapshot(snap => {
+    const saved = Object.fromEntries(snap.docs.map(d => [d.id, d.data().head]))
+    if (!moved && !snap.metadata.fromCache) {
+      moved = true
+      // Marks from before the page had a database move there once.
+      const old = rows.filter(r => isDone(r) && !(id(r) in saved))
+      let local = null
+      try { local = localStorage.getItem(KEY); localStorage.removeItem(KEY) } catch {}
+      if (local) for (const r of old) { saved[id(r)] = r.head; db.doc('done/' + id(r)).set({ head: r.head }).catch(() => note('A "Done" mark could not be saved.')) }
+    }
+    done = saved
+    draw()
+  }, lost)
+}
+const note = text => { $('note').textContent = text }
 
 const FILTERS = [
   ['All', () => true], ['CI green', r => r.ci === 'CI green'], ['CI fails', r => r.ci === 'CI fails'],
-  ['Low risk', r => r.risk.startsWith('low')], ['From people', r => !r.bot], ['From bots', r => r.bot], ['Not done', r => !done.has(id(r))],
+  ['Low risk', r => r.risk.startsWith('low')], ['Reviewed', r => review(r)?.head === r.head],
+  ['From people', r => !r.bot], ['From bots', r => r.bot], ['Not done', r => !isDone(r)],
 ]
 let filter = 0
-const picked = new Set()
+const picked = new Set(), open = new Set()
+
+// data-k names a control, so that focus stays on it when the list is drawn again.
+const button = (k, text, onclick, props = {}) => {
+  const b = make('button', { type: 'button', textContent: text, onclick, ...props })
+  b.dataset.k = k
+  return b
+}
+
+function result(r) {
+  const v = review(r)
+  if (!v) return []
+  const old = v.head !== r.head
+  const count = v.findings === 0 ? 'no problems found' : `${v.findings} finding${v.findings === 1 ? '' : 's'}${v.important ? `, ${v.important} important` : ''}`
+  return [make('p', { className: v.findings || old ? 'result plain' : 'result' },
+    make('strong', { className: v.important && !old ? 'bad' : '' }, `${v.level} review: ${count}`),
+    v.summary ? `. ${v.summary}` : '', old ? ' (of older commits)' : '')]
+}
 
 function item(r) {
   const box = make('input', { type: 'checkbox', checked: picked.has(r.url), ariaLabel: 'Select ' + r.ref })
+  box.dataset.k = 'box ' + r.url
   box.onchange = () => { picked[box.checked ? 'add' : 'delete'](r.url); bar() }
   const size = r.add == null ? '' : ` · +${r.add} -${r.del}`
   const info = make('p', { className: 'soft' }, `${r.ref}${size} · ${r.who}${r.bot ? ' (bot)' : ''} · `,
     make('span', { className: r.ci === 'CI fails' ? 'bad' : '' }, r.ci))
   if (r.risk) info.append(' · ', make('strong', { className: r.risk.startsWith('high') ? 'bad' : '' }, r.risk))
-  const isDone = done.has(id(r))
-  const mark = make('button', { type: 'button', textContent: 'Done', ariaPressed: String(isDone), ariaLabel: r.ref + ' is done' })
-  mark.onclick = () => { done[isDone ? 'delete' : 'add'](id(r)); save(); draw(); document.querySelector(`[data-url="${CSS.escape(r.url)}"] button`)?.focus() }
-  const li = make('li', { className: isDone ? 'done' : '' }, make('label', {}, box), make('span', { className: 'n' }, r.n),
-    make('div', { className: 'what' }, make('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.title }), info), mark)
-  li.dataset.url = r.url
-  return li
+  const mark = button('done ' + r.url, 'Done', () => setDone(r, !isDone(r)), { ariaPressed: String(isDone(r)), ariaLabel: r.ref + ' is done' })
+  return make('li', { className: isDone(r) ? 'done' : '' }, make('label', {}, box), make('span', { className: r.n === 'new' ? 'n new' : 'n' }, r.n),
+    make('div', {}, make('div', { className: 'what' }, make('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.title }), info), ...result(r)), mark)
+}
+
+// Three or more bot PRs in one repo share a row that opens. The numbers stay as in the chat.
+function items(list, where) {
+  const repo = r => r.ref.split('#')[0]
+  const bots = Object.groupBy(list.filter(r => r.bot), repo)
+  const grouped = Object.entries(bots).filter(([, some]) => some.length > 2)
+  const names = new Set(grouped.map(([name]) => name))
+  const single = list.filter(r => !r.bot || !names.has(repo(r)))
+  return [
+    ...(single.length ? [make('ol', {}, ...single.map(item))] : []),
+    ...grouped.map(([name, some]) => {
+      const key = `${where} ${name}`
+      const all = some.every(r => picked.has(r.url))
+      const green = some.filter(r => r.ci === 'CI green').length
+      const select = button('all ' + key, all ? 'Clear' : 'Select all', e => {
+        e.preventDefault()
+        for (const r of some) picked[all ? 'delete' : 'add'](r.url)
+        draw(); bar()
+      }, { ariaLabel: `${all ? 'Clear' : 'Select'} all bot PRs in ${name}` })
+      const head = make('summary', {}, make('span', {}, `${name}: ${some.length} bot PRs`),
+        make('span', { className: 'soft' }, `${green} with green CI`), select)
+      head.dataset.k = 'open ' + key
+      const box = make('details', { open: open.has(key) }, head, make('ol', {}, ...some.map(item)))
+      box.ontoggle = () => { if (box.isConnected) open[box.open ? 'add' : 'delete'](key) }
+      return box
+    }),
+  ]
 }
 
 function draw() {
-  $('filters').replaceChildren(...FILTERS.map(([name, test], i) => {
-    const b = make('button', { type: 'button', textContent: `${name} ${rows.filter(test).length}`, ariaPressed: String(i === filter) })
-    b.onclick = () => { filter = i; draw(); $('filters').children[i].focus() }
-    return b
+  const focus = document.activeElement?.dataset?.k
+  $('filters').replaceChildren(...FILTERS.flatMap(([name, test], i) => {
+    const count = rows.filter(test).length
+    return count || !i || i === filter ? [button('filter ' + name, `${name} ${count}`, () => { filter = i; draw() }, { ariaPressed: String(i === filter) })] : []
   }))
-  $('lists').replaceChildren(...data.lists.map(l => {
+  $('lists').replaceChildren(...data.lists.map((l, i) => {
     const shown = l.rows.filter(FILTERS[filter][1])
     const part = make('section', {}, make('h2', {}, `${l.title} (${l.count})`), ...l.notes.map(n => make('p', { className: 'bad' }, n)))
     for (const [key, name] of Object.entries(data.groups)) {
       const some = shown.filter(r => r.group === key)
       if (some.length && name) part.append(make('h3', {}, name))
-      if (some.length) part.append(make('ol', {}, ...some.map(item)))
+      part.append(...items(some, `${i} ${key}`))
     }
     if (!shown.length) part.append(make('p', { className: 'soft' }, l.rows.length ? 'No PRs match this filter.' : 'Nothing here.'))
     return part
   }))
+  if (focus) document.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true })
 }
 
+async function copy(text, name, where) {
+  try { await navigator.clipboard.writeText(text); where.textContent = `Copied "${name}". Paste it in the chat.` }
+  catch { where.textContent = 'The browser did not allow the copy.' }
+}
 // The copied text holds links and not numbers, because the chat can have a newer list by then.
 function bar() {
   $('bar').hidden = !picked.size
   $('picked').textContent = `${picked.size} selected. Copy for Claude:`
 }
 for (const ask of ['Quick check', 'Deep review', 'Open', 'Approve', 'Merge']) {
-  const b = make('button', { type: 'button', textContent: ask })
-  b.onclick = async () => {
-    const text = `${ask}:\n` + rows.filter(r => picked.has(r.url)).map(r => r.url).join('\n')
-    try { await navigator.clipboard.writeText(text); $('picked').textContent = `Copied "${ask}". Paste it in the chat.` }
-    catch { $('picked').textContent = 'The browser did not allow the copy.' }
-  }
-  $('bar').append(b)
+  $('bar').append(button('ask ' + ask, ask, () => copy(`${ask}:\n` + rows.filter(r => picked.has(r.url)).map(r => r.url).join('\n'), ask, $('picked'))))
+}
+$('ask').onclick = () => copy('Refresh my PR page', 'Refresh my PR page', $('fresh'))
+
+function show(lists, when) {
+  data.lists = lists
+  data.when = when
+  rows = lists.flatMap(l => l.rows)
+  for (const url of picked) if (!rows.some(r => r.url === url)) picked.delete(url)
+  $('when').textContent = `${rows.length} PRs, as of ${new Date(when).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
+  draw(); bar()
 }
 
-$('when').textContent = `${rows.length} PRs, as of ${new Date(data.when).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`
-draw()
+// Refresh reads GitHub through the viewer's own connector. It can see fewer repos than
+// the script does, so a PR that it cannot read stays as it was and never disappears.
+const GITHUB = 'GitHub MCP Server'
+const MOST = 50
+const FIELDS = ['number', 'title', 'draft', 'html_url', 'user', 'repository_url']
+const BAD = ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure']
+let mcp = null
+
+async function call(tool, input, again = true) {
+  try {
+    const { payload } = await mcp.callTool(GITHUB, tool, input, { cache: false })
+    return typeof payload === 'string' ? JSON.parse(payload) : payload
+  } catch (e) {
+    if (!again || !e?.retryable) throw e
+    await new Promise(done => setTimeout(done, e.retryAfterMs ?? 1000 + Math.random() * 1000))
+    return call(tool, input, false)
+  }
+}
+
+async function ciOf(pr) {
+  const runs = []
+  for (let page = 1; ; page++) {
+    const part = await call('pull_request_read', { ...pr, method: 'get_check_runs', perPage: 100, page })
+    runs.push(...part.check_runs ?? [])
+    if (!part.check_runs?.length || runs.length >= part.total_count) break
+  }
+  const { statuses = [] } = await call('pull_request_read', { ...pr, method: 'get_status' })
+  if (runs.some(r => BAD.includes(r.conclusion)) || statuses.some(s => s.state === 'failure' || s.state === 'error')) return 'CI fails'
+  if (runs.some(r => r.status !== 'completed') || statuses.some(s => s.state === 'pending')) return 'CI runs'
+  return runs.length || statuses.length ? 'CI green' : 'no CI'
+}
+
+async function refresh() {
+  const when = new Date().toISOString(), unread = new Set()
+  const say = text => { $('fresh').textContent = text }
+  say('Searching GitHub…')
+  const seen = new Set(rows.map(r => r.url))
+  const lists = []
+  for (const l of data.lists) {
+    const found = new Map()
+    let total = 0, all = l.searches.length > 0
+    for (const query of l.searches) {
+      const part = await call('search_pull_requests', { query, fields: FIELDS, perPage: MOST, sort: 'created', order: 'desc' })
+      total = Math.max(total, part.total_count)
+      all &&= !part.incomplete_results && part.total_count <= MOST
+      for (const i of part.items ?? []) found.set(i.html_url, i)
+    }
+    const added = [...found.values()].filter(i => !seen.has(i.html_url)).map(i => {
+      seen.add(i.html_url)
+      const login = i.user?.login ?? 'ghost'
+      return { n: 'new', group: i.draft ? 'draft' : 'todo', url: i.html_url, title: i.title, add: null, del: null,
+        ref: `${i.repository_url.split('/repos/')[1]}#${i.number}`, head: null, who: login.replace(/\[bot\]$/, ''), bot: login.endsWith('[bot]'), ci: 'no CI', risk: '' }
+    })
+    // With all matches at hand, a PR that is not among them has left the list.
+    lists.push({ ...l, found, whole: all, total, rows: [...l.rows, ...added] })
+  }
+
+  const jobs = lists.flatMap(l => l.rows.map(r => ({ l, r })))
+  const kept = new Map()
+  let count = 0, failed = false
+  async function update({ l, r }) {
+    const [repo, number] = r.ref.split('#')
+    kept.set(r, r)
+    if (unread.has(repo)) return
+    const [owner, name] = repo.split('/')
+    const pr = { owner, repo: name, pullNumber: Number(number) }
+    let now, ci
+    try { now = await call('pull_request_read', { ...pr, method: 'get' }) } catch (e) {
+      if (e?.code !== 'tool_error') throw e
+      unread.add(repo)
+      return
+    }
+    if (now.state !== 'open' || (l.whole && !l.found.has(r.url))) { kept.delete(r); return }
+    try { ci = await ciOf(pr) } catch (e) { if (e?.code !== 'tool_error') throw e; ci = r.ci }
+    const same = now.head.sha === r.head
+    let group = now.draft ? 'draft' : r.group === 'draft' ? 'todo' : r.group
+    if (r.group === 'reviewed') group = same ? 'reviewed' : now.draft ? 'draft' : 'todo'
+    kept.set(r, { ...r, group, title: now.title, add: now.additions ?? 0, del: now.deletions ?? 0, head: now.head.sha, ci, risk: same ? r.risk : '' })
+  }
+  // One PR of each repo goes first: many failed calls make the platform slow the page down.
+  const first = new Set()
+  const [probe, rest] = [[], []]
+  for (const j of jobs) { const repo = j.r.ref.split('#')[0]; (first.has(repo) ? rest : probe).push(j); first.add(repo) }
+  for (const part of [probe, rest]) {
+    const queue = [...part]
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let j; (j = queue.shift());) {
+        // After an error, the other workers must stop too, or their progress hides the message.
+        try { await update(j) } catch (e) { failed = true; queue.length = 0; throw e }
+        if (!failed) say(`Read ${++count} of ${jobs.length} PRs…`)
+      }
+    }))
+  }
+
+  const next = lists.map(({ found, whole, total, ...l }) => {
+    const some = l.rows.flatMap(r => kept.get(r) ?? [])
+    return { ...l, count: String(Math.max(some.length, total)), rows: some }
+  })
+  const old = new Set(rows.map(r => r.url)), left = new Set(next.flatMap(l => l.rows.map(r => r.url)))
+  const gone = [...old].filter(url => !left.has(url)).length, more = [...left].filter(url => !old.has(url)).length
+  show(next, when)
+  say(`Refreshed: ${more} new, ${gone} gone.`
+    + (unread.size ? ` Not refreshed, because the connector cannot read them: ${[...unread].join(', ')}.` : '')
+    + (next.some(l => !l.searches.length) ? ' A list with a complex search does not get new PRs here.' : '')
+    + ' New PRs and new commits have no risk label until Claude refreshes the page.')
+  db?.doc('state/list').set({ when, lists: next }).catch(() => note('The refreshed list could not be saved. It stays until you close the page.'))
+}
+
+const WHY = {
+  needs_reauth: 'Sign in to GitHub again in the Claude connector settings.',
+  server_not_connected: 'The GitHub connector is not connected. Check the Claude connector settings.',
+  selection_required: 'You have more than one GitHub connector. Choose one when Claude asks.',
+  approval_required: 'The refresh needs your approval. Click Refresh again to allow it.',
+  consent_required: 'The refresh needs your approval. Click Refresh again to allow it.',
+  not_in_manifest: 'This page is not allowed to use the GitHub connector.',
+  blocked_by_policy: 'The GitHub connector does not offer the read tools to this page.',
+  rate_limited: 'Too many calls. Wait some minutes, then try again.',
+  tool_error: 'GitHub refused the search.',
+}
+$('refresh').onclick = async () => {
+  $('refresh').disabled = true
+  try { await refresh() }
+  catch (e) { $('fresh').textContent = `${WHY[e?.code] ?? 'GitHub did not answer. Try again later.'} The list did not change.` }
+  finally { $('refresh').disabled = false }
+}
+
+async function connectGithub() {
+  mcp = await window.claude?.use?.('mcp').catch(() => null) ?? null
+  const { servers } = await mcp?.listTools().catch(() => null) ?? { servers: [] }
+  $('refresh').hidden = !servers.some(s => s.server === GITHUB)
+}
+
+show(data.lists, data.when)
+connect()
+connectGithub()
 }
 </script>
 </body>

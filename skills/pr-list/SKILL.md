@@ -37,8 +37,17 @@ private; never share it. For a refresh, find the artifact with that title and pu
 new version of it, so that the link stays the same. If you cannot publish here, send me
 the file.
 
-Reply with the link, then the list. The page is a copy from that moment, and does not
-update itself.
+The first time, also declare what the page can use:
+
+```json
+{"db": {}, "mcp": {"servers": [{"server": "GitHub MCP Server", "tools": ["search_pull_requests", "pull_request_read"]}]}}
+```
+
+Leave out `mcp` if I have no connector with that name. A refresh keeps the declaration
+and the saved data. The page keeps my "Done" marks in `done`, shows the review results
+that `pr-review` writes in `reviews`, and has a "Refresh" button that uses the connector.
+
+Reply with the link, then the list.
 
 ## Notes
 
