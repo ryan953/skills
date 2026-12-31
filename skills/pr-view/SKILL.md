@@ -1,10 +1,10 @@
 ---
-name: pr-open
-description: Open a GitHub PR to read it - print its links, or show its diff in revdiff and bring my notes back. Use for "open PR 3", "give me the link", "open this PR in revdiff", or "show me the PR". For local branch changes, use the diff skill.
+name: pr-view
+description: View a GitHub PR - print its links, or show its diff in revdiff and bring my notes back. Use for "view PR 3", "open PR 3", "give me the link", "open this PR in revdiff", or "show me the PR". For local branch changes, use the diff skill.
 argument-hint: '<pr link, owner/name#N or list number> [github | revdiff]'
 ---
 
-# PR open
+# PR view
 
 Get the PR's full link first. A bare number is a row of the most recent `pr-list` in
 this chat; with no list, it is a PR in the current repo.

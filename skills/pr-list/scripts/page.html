@@ -100,7 +100,7 @@ tr{display:grid;grid-template-columns:76px 1fr}th{grid-row:1/3;width:auto;paddin
 </tbody>
 <tbody>
 <tr><th scope="rowgroup" rowspan="3">2. Look</th><td><code>/pr-review</code> <span class="args">PR… [<b>quick</b> | deep | junior]</span></td><td class="why">Find bugs, rate the risk</td></tr>
-<tr><td><code>/pr-open</code> <span class="args">PR [<b>github</b> | revdiff]</span></td><td class="why">Read it yourself</td></tr>
+<tr><td><code>/pr-view</code> <span class="args">PR [<b>github</b> | revdiff]</span></td><td class="why">Read it yourself</td></tr>
 <tr><td><code>/pr-screenshots</code> <span class="args">PR [<b>junior</b> | local]</span></td><td class="why">See what changes on screen</td></tr>
 </tbody>
 <tbody>
@@ -290,7 +290,7 @@ function bar() {
   $('bar').hidden = !picked.size
   $('picked').textContent = `${picked.size} selected. Copy for Claude:`
 }
-for (const ask of ['Quick check', 'Deep review', 'Open', 'Approve', 'Merge']) {
+for (const ask of ['Quick check', 'Deep review', 'View', 'Approve', 'Merge']) {
   $('bar').append(button('ask ' + ask, ask, () => copy(`${ask}:\n` + rows.filter(r => picked.has(r.url)).map(r => r.url).join('\n'), ask, $('picked'))))
 }
 $('ask').onclick = () => copy('Refresh my PR page', 'Refresh my PR page', $('fresh'))
